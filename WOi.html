@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Woi</title>
+    <title>Woi · 2026-12-07</title>
     <style>
         :root {
             --woi-static: #95A7DB;
@@ -2320,7 +2320,12 @@
         transform: none;
     }
 }
-    </style>
+    
+/* Woi compact import refinement */
+.woi-import-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.woi-import-head h3{margin:0}.woi-import-head select{max-width:48%;padding:7px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--text)}
+.woi-import-tools{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:12px;color:#52637d}.woi-tool-buttons{display:flex;gap:6px;flex-wrap:wrap}.woi-tool-buttons button{border:1px solid var(--line);background:white;color:#4d628c;padding:6px 10px;border-radius:7px;cursor:pointer;font-size:12px}.woi-tool-buttons button:hover{background:var(--static-soft)}
+#panel-add textarea,#panel-add input,#panel-add select{border:1px solid var(--line);border-radius:7px;color:var(--text);background:white}#import-area{min-height:130px;resize:vertical;font-size:15px;line-height:1.6}.woi-import-actions{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:8px;margin-top:8px}.woi-import-actions button{min-width:0!important;min-height:42px;font-size:13px;line-height:1.3}.woi-import-actions .btn-text-copy{background:#edf0fa;color:#435785}.woi-import-actions .btn-text-ai-import{color:#553321!important}.woi-import-actions button:disabled{opacity:.5;cursor:wait}.woi-section{border-top:1px solid var(--line);padding:12px 0;margin-top:10px}.woi-section summary{cursor:pointer;font-size:15px;font-weight:650;color:#465979;margin-bottom:8px}.woi-section h3{margin:0 0 8px}.woi-resource-editor input{min-width:0}.woi-small{font-size:12px;color:#56647a;overflow-wrap:anywhere}.woi-settings-tools{margin:8px 0}.woi-vault{padding:12px;background:var(--static-soft);border-radius:9px;margin-top:12px}.woi-vault-head{font-size:13px;font-weight:650}.woi-vault button{background:white}#ai-status{font-size:13px;color:#52637d;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}#ai-status[data-error="true"]{color:#a33a31}.card{box-shadow:0 2px 10px rgba(40,55,85,.055);border:1px solid rgba(149,167,219,.16)}.sentence-text{font-family:"Noto Sans JP","Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif}.sentence-copy-tools{display:flex;justify-content:center;gap:8px;margin-top:12px}.sentence-copy-tools button{border:1px solid var(--line);background:white;color:#52658b;padding:5px 12px;border-radius:7px;cursor:pointer}.sentence-word{color:#98502b}.confirm-box{box-sizing:border-box;max-height:90vh;overflow:auto}.confirm-stats .woi-zero{display:none}.woi-import-actions .btn-text-import-btn{color:#52658b!important} .sentence-auto-toggle.active{color:#98502b} .mobile-next-hint{display:none} @media(max-width:768px){.woi-resource-editor{flex-wrap:wrap}.woi-resource-editor input{width:100%!important;flex:none!important}.woi-resource-editor button{width:100%}.mobile-next-hint{display:block}.woi-import-actions{grid-template-columns:1fr 1fr}.woi-import-actions .btn-text-ai-import{grid-column:1/-1;grid-row:1}.woi-import-head select{max-width:50%}.woi-import-tools{gap:5px}.woi-tool-buttons button{min-height:34px}.sentence-copy-tools button{min-height:34px}.woi-section{padding:10px 0}.confirm-box{padding:18px}}
+</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -2716,23 +2721,27 @@ SUPABASE 数据库表结构说明
 
     <div id="panel-add" class="panel hidden">
         <div class="card">
-            <h3 class="resource-title">🔗 学习资源</h3>
+            <div class="woi-import-head"><h3 class="import-title">📥 新词导入</h3><select id="ai-quick-provider" aria-label="API provider" onchange="quickProviderChange()"></select></div>
+            <div class="woi-import-tools"><span id="ai-config-summary"></span><span class="woi-tool-buttons"><button type="button" onclick="pasteImport()">Paste</button><button type="button" onclick="restoreImport()">Restore</button><button type="button" onclick="clearImport()">Clear</button></span></div>
+            <textarea id="import-area" style="width:100%; height:100px; padding:10px; box-sizing:border-box; font-family:inherit;" placeholder="粘贴原文或 AI 生成的词条内容..."></textarea>
+            <div class="woi-import-actions">
+                <button class="btn-action btn-primary btn-text-copy" onclick="copyPrompt(event)" style="flex:1; min-width:220px;">Copy request</button>
+                <button onclick="showImportConfirm()" class="btn-action btn-text-import-btn" style="flex:1; min-width:180px; background:#fff; color:var(--woi-static); border:1px solid var(--line); padding:8px 15px; border-radius:5px; cursor:pointer; font-weight:bold; transition:0.2s;">Parse & Import</button>
+                <button id="ai-import-button" onclick="aiImport()" class="btn-action btn-primary btn-text-ai-import" style="flex:1; min-width:180px; background:var(--accent); color:white; border:none; padding:8px 15px; border-radius:5px; cursor:pointer; font-weight:bold; transition:0.2s;">🚀 AI Parse & Import</button>
+            </div>
+
+            <div id="ai-status" role="status" aria-live="polite"></div>
+            <div id="ai-usage" class="woi-small"></div>
+            <div id="woi-resources" class="woi-section">            <h3 class="resource-title">🔗 学习资源</h3>
             <div id="link-list" style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:15px;"></div>
-            <div style="display:flex; gap:5px; margin-bottom:20px;">
+            <div class="woi-resource-editor" style="display:flex; gap:5px; margin-bottom:10px;">
                 <input type="text" id="link-name" placeholder="资源名" style="flex:1; padding:8px;">
                 <input type="text" id="link-url" placeholder="网址" style="flex:2; padding:8px;">
                 <button onclick="addLink()" class="btn-action btn-primary btn-text-add">添加</button>
             </div>
 
-            <h3 style="margin-top:25px;" class="import-title">📥 新词导入</h3>
-            <textarea id="import-area" style="width:100%; height:100px; padding:10px; box-sizing:border-box; font-family:inherit;" placeholder="粘贴原文或 AI 生成的词条内容..."></textarea>
-            <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;">
-                <button class="btn-action btn-primary btn-text-copy" onclick="copyPrompt(event)" style="flex:1; min-width:220px;">Copy full request & clear input</button>
-                <button onclick="showImportConfirm()" class="btn-action btn-text-import-btn" style="flex:1; min-width:180px; background:#fff; color:var(--woi-static); border:1px solid var(--line); padding:8px 15px; border-radius:5px; cursor:pointer; font-weight:bold; transition:0.2s;">Parse & Import</button>
-                <button onclick="aiImport()" class="btn-action btn-primary btn-text-ai-import" style="flex:1; min-width:180px; background:var(--accent); color:white; border:none; padding:8px 15px; border-radius:5px; cursor:pointer; font-weight:bold; transition:0.2s;">🚀 AI Parse & Import</button>
-            </div>
-
-            <h3 style="margin-top:25px;" class="ai-api-title">🤖 AI API 设置</h3>
+</div>
+            <details class="woi-section" id="ai-settings"><summary class="ai-api-title">🤖 AI API 设置</summary>
 
 <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
 
@@ -2741,7 +2750,8 @@ SUPABASE 数据库表结构说明
     <option value="openai">OpenAI</option>
     <option value="gemini">Google Gemini</option>
     <option value="deepseek">DeepSeek</option>
-    <option value="custom">Custom / OpenAI Compatible</option>
+    <option value="custom">Custom 1 / OpenAI Compatible</option>
+    <option value="custom2">Custom 2 / OpenAI Compatible</option>
 </select>
 
 <label style="font-size:13px;">Base URL</label>
@@ -2761,7 +2771,7 @@ SUPABASE 数据库表结构说明
     <option value="deepseek-v4-pro"></option>
 </datalist>
 
-<label style="font-size:13px;">Protocol</label>
+<label id="ai-protocol-label" style="font-size:13px;">Protocol</label>
 <select id="ai-protocol" style="padding:8px; width:100%; box-sizing:border-box;">
     <option value="responses">Responses API</option>
     <option value="chat">Chat Completions</option>
@@ -2779,15 +2789,19 @@ SUPABASE 数据库表结构说明
     <button class="btn-action" onclick="clearApiConfig()" style="background:#fff; color:var(--danger); border:1px solid var(--line);">Clear API Settings</button>
 </div>
 
-<div id="ai-status" style="font-size:13px; color:var(--woi-dynamic);"></div>
+<div class="woi-tool-buttons woi-settings-tools"><button type="button" onclick="testAIConfig()">Test API</button><button type="button" onclick="toggleKeyVisibility()">Show / hide key</button><button type="button" onclick="loadModelList()">Models ↻</button></div>
+<div class="woi-small">Saved automatically in this browser. Google AI membership and API billing are separate. Use Flash / Lite + low thinking for everyday imports.</div>
+<div class="woi-vault"><div class="woi-vault-head">Encrypted API backup</div><div class="woi-small">Optional: save encrypted configuration to your Woi account; restore once on another device. Use a separate passphrase (12+ characters). Keys remain stored locally after unlocking.</div><div class="woi-tool-buttons woi-settings-tools"><button type="button" onclick="saveApiVault()">Cloud backup</button><button type="button" onclick="restoreApiVault()">Restore from cloud</button><button type="button" onclick="deleteApiVault()">Delete cloud backup</button></div><div id="vault-status" class="woi-small" role="status"></div></div>
+</details>
 
-            <h3 style="margin-top:25px;" class="prompt-title">🔥 AI 提示词</h3>
+            <details class="woi-section"><summary class="prompt-title">🔥 AI 提示词</summary>
             <textarea id="prompt-content" class="prompt-text"></textarea>
             <div style="display:flex; gap:10px; margin-top:10px;">
                 <button class="btn-action btn-text-save-prompt" onclick="savePrompt()">保存提示词</button>
             </div>
 
-            <h3 style="margin-top:25px;" class="settings-title">⚙️ 目标与备份</h3>
+            </details>
+            <details class="woi-section"><summary class="settings-title">⚙️ 目标与备份</summary>
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:10px;">
                 <div><span class="label-new">新词:</span> <input type="number" id="set-new" value="10" style="width:50px" onchange="saveDailyTargets()"></div>
                 <div><span class="label-rev">复习:</span> <input type="number" id="set-rev" value="20" style="width:50px" onchange="saveDailyTargets()"></div>
@@ -2796,6 +2810,7 @@ SUPABASE 数据库表结构说明
             <button class="btn-action btn-primary btn-text-export" onclick="exportData()">备份 JSON</button>
             <button class="btn-action btn-text-restore" onclick="document.getElementById('fileInput').click()">恢复备份</button>
             <input type="file" id="fileInput" class="hidden" accept=".json" onchange="importData(event)">
+            </details>
         </div>
     </div>
 
@@ -2838,6 +2853,7 @@ SUPABASE 数据库表结构说明
 <div id="import-confirm-modal" class="confirm-modal">
     <div class="confirm-box">
         <h3 class="confirm-title">确认导入</h3>
+        <div id="import-check-summary" class="woi-small"></div>
         <div class="confirm-stats">
             <div><span class="confirm-en-label">English words:</span> <span id="confirm-en-count" class="en-count">0</span></div>
             <div><span class="confirm-ja-label">Japanese words:</span> <span id="confirm-ja-count" class="ja-count">0</span></div>
@@ -2915,7 +2931,7 @@ function getImportCountUnit() {
             btnEdit: "Edit (Tab)",
             btnAdd: "Add",
             btnSavePrompt: "Save Prompt",
-            btnCopy: "Copy full request & clear input",
+            btnCopy: "Copy request",
             btnImport: "Parse & Import",
             btnSaveApi: "Save API Config",
             btnAiImport: "🚀 AI Parse & Import",
@@ -2996,7 +3012,7 @@ function getImportCountUnit() {
             btnEdit: "編集 (Tab)",
             btnAdd: "追加",
             btnSavePrompt: "プロンプト保存",
-            btnCopy: "完全なリクエストをコピーして入力欄をクリア",
+            btnCopy: "リクエストをコピー",
             btnImport: "解析してインポート",
             btnSaveApi: "API設定を保存",
             btnAiImport: "🚀 AI解析してインポート",
@@ -3073,7 +3089,7 @@ function getImportCountUnit() {
             btnEdit: "Editar (Tab)",
             btnAdd: "Adicionar",
             btnSavePrompt: "Salvar prompt",
-            btnCopy: "Copiar pedido completo e limpar entrada",
+            btnCopy: "Copiar pedido",
             btnImport: "Analisar e importar",
             btnSaveApi: "Salvar config da API",
             btnAiImport: "🚀 IA analisar e importar",
@@ -3143,7 +3159,7 @@ function getImportCountUnit() {
             btnEdit: "편집 (Tab)",
             btnAdd: "추가",
             btnSavePrompt: "프롬프트 저장",
-            btnCopy: "전체 요청 복사 및 입력란 비우기",
+            btnCopy: "요청 복사",
             btnImport: "분석 및 가져오기",
             btnSaveApi: "API 설정 저장",
             btnAiImport: "🚀 AI 분석 및 가져오기",
@@ -3215,7 +3231,7 @@ function getImportCountUnit() {
             btnEdit: "Editar (Tab)",
             btnAdd: "Añadir",
             btnSavePrompt: "Guardar prompt",
-            btnCopy: "Copiar solicitud completa y limpiar",
+            btnCopy: "Copiar solicitud",
             btnImport: "Analizar e importar",
             btnSaveApi: "Guardar config. de API",
             btnAiImport: "🚀 IA analizar e importar",
@@ -3285,6 +3301,7 @@ function getImportCountUnit() {
     async function switchLang(lang) {
 
     if (lang === currentLang) return;
+    if (aiBusy || importWriting || document.getElementById('import-confirm-modal')?.classList.contains('show')) { setAIStatus('Finish or cancel the current import first.'); return; }
 
     if (activeStudySession) {
         try {
@@ -3400,8 +3417,8 @@ function getImportCountUnit() {
         
         // 更新输入框placeholder
         document.getElementById('import-area').placeholder = currentLang === 'ja' 
-            ? "AIが生成した内容を貼り付けてください..." 
-            : "Paste AI generated content...";
+            ? "原文またはAIの出力を貼り付け…" 
+            : "Paste source text or AI output…";
         
         // 重新渲染当前界面
         renderQuiz();
@@ -3446,11 +3463,13 @@ function getImportCountUnit() {
     const AI_PROVIDERS = {
         openai: { label: 'OpenAI', defaultBaseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5.6-luna', protocol: 'responses', defaultReasoning: 'none' },
         gemini: { label: 'Google Gemini', defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-3.5-flash-lite', protocol: 'gemini-native' },
-        deepseek: { label: 'DeepSeek', defaultBaseUrl: 'https://api.deepseek.com', defaultModel: 'deepseek-v4-flash', protocol: 'responses', defaultReasoning: 'off' },
-        custom: { label: 'Custom / OpenAI Compatible', defaultBaseUrl: '', defaultModel: '', protocol: 'responses', defaultReasoning: 'none' }
+        deepseek: { label: 'DeepSeek', defaultBaseUrl: 'https://api.deepseek.com', defaultModel: 'deepseek-flash', protocol: 'chat', defaultReasoning: 'off' },
+        custom: { label: 'Custom 1', defaultBaseUrl: '', defaultModel: '', protocol: 'responses', defaultReasoning: 'none' },
+        custom2: { label: 'Custom 2', defaultBaseUrl: '', defaultModel: '', protocol: 'chat', defaultReasoning: 'none' }
     };
 
     const AI_REASONING_OPTIONS = {
+        gemini: [{value:'none',label:'Minimal / off (recommended)'},{value:'low',label:'Low'},{value:'high',label:'High'}],
         openai: [
             { value: 'none', label: 'Off（默认）' },
             { value: 'low', label: 'Low' },
@@ -3496,7 +3515,7 @@ function getImportCountUnit() {
         if (providerKey === 'gemini') {
             config.protocol = 'gemini-native';
         } else if (providerKey === 'deepseek') {
-            config.protocol = 'responses';
+            config.protocol = config.protocol === 'responses' ? 'responses' : 'chat';
         } else {
             config.protocol = config.protocol === 'chat' ? 'chat' : 'responses';
         }
@@ -3586,7 +3605,7 @@ function getImportCountUnit() {
         const row = document.getElementById('ai-reasoning-row');
         const reasoning = document.getElementById('ai-reasoning');
         if (!row || !reasoning) return;
-        const options = AI_REASONING_OPTIONS[providerKey] || [];
+        const options = AI_REASONING_OPTIONS[providerKey === 'custom2' ? 'custom' : providerKey] || [];
         row.style.display = options.length ? 'flex' : 'none';
         reasoning.innerHTML = options.map(option => '<option value="' + option.value + '">' + option.label + '</option>').join('');
     }
@@ -3602,10 +3621,17 @@ function getImportCountUnit() {
         renderReasoningOptions(apiConfig.provider);
         provider.value = apiConfig.provider;
         baseUrl.value = apiConfig.baseUrl || '';
+        apiKey.type='password';
         apiKey.value = apiConfig.apiKey || '';
         model.value = apiConfig.model || '';
         protocol.value = apiConfig.protocol || 'responses';
         reasoning.value = apiConfig.reasoning || (apiConfig.provider === 'deepseek' ? 'off' : 'none');
+        protocol.disabled = apiConfig.provider === 'gemini';
+        if (apiConfig.provider === 'gemini') protocol.value = 'chat';
+        const quick = document.getElementById('ai-quick-provider');
+        quick.replaceChildren(...Object.entries(AI_PROVIDERS).map(([k,v]) => {const o=document.createElement('option');o.value=k;o.textContent=v.label+(apiConfigStore.providers[k]?.apiKey?' •':'');return o;}));
+        quick.value = apiConfig.provider;
+        document.getElementById('ai-config-summary').textContent = (apiConfig.model || 'No model') + (apiConfig.apiKey ? ' · Key saved' : ' · Key missing');
     }
 
     function handleAIProviderChange() {
@@ -3615,6 +3641,7 @@ function getImportCountUnit() {
         const providerKey = document.getElementById('ai-provider').value;
         apiConfigStore.activeProvider = providerKey;
         apiConfig = apiConfigStore.providers[providerKey] || normalizeProviderConfig(providerKey);
+        persistAIConfig();
         renderApiConfigForm();
     }
 
@@ -3635,186 +3662,78 @@ function getImportCountUnit() {
         const texts = [];
         for (const candidate of data?.candidates || []) {
             for (const part of candidate?.content?.parts || []) {
-                if (typeof part?.text === 'string') texts.push(part.text);
+                if (!part?.thought && typeof part?.text === 'string') texts.push(part.text);
             }
         }
         return texts.join('\n').trim();
     }
 
-    async function callGemini(prompt) {
-        const endpoint = buildGeminiEndpoint(apiConfig);
-        const response = await fetchWithTimeout(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiConfig.apiKey },
-            body: JSON.stringify({
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                generationConfig: { maxOutputTokens: 6000 }
-            })
-        }, 90000);
-        if (!response.ok) {
-            const text = await response.text();
-            throw new Error('Gemini API ' + response.status + ': ' + text);
+    function outputBudget(prompt) { return 6000; }
+    function getPromptLimit(p){const m=p.match(/(?:最多|上限|最大|at most|maximum(?: of)?|up to|no more than)\s*(\d{1,2})|(?:select|choose|sele[cç]ione|elige)\s+(?:the\s+|as\s+|las\s+)?(\d{1,2})|(?:最も重要な|가장 중요한)\s*(\d{1,2})/i);const n=m?Number(m[1]||m[2]||m[3]):MAX_AI_IMPORT_WORDS;return Math.max(1,Math.min(MAX_AI_IMPORT_WORDS,n));}
+    function geminiGeneration(config, limit) {
+        const model = config.model.toLowerCase();
+        const g = {maxOutputTokens:limit};
+        if (/^gemini-3/.test(model)) {
+            const pro = /pro/.test(model);
+            g.thinkingConfig={thinkingLevel:config.reasoning==='high'?'HIGH':config.reasoning==='low'||pro?'LOW':'MINIMAL'};
+        } else if (/^gemini-2\.5/.test(model)) {
+            const pro = /pro/.test(model);
+            g.thinkingConfig={thinkingBudget:config.reasoning==='high'?4096:config.reasoning==='low'||pro?512:0};
         }
-        const data = await response.json();
-        const output = extractGeminiText(data);
-        if (!output) throw new Error('Gemini returned no text output.');
+        return g;
+    }
+    let lastAIUsage = null;
+    function recordAIUsage(data,provider) {
+        const u=data.usageMetadata || data.usage || {};
+        lastAIUsage={input:u.promptTokenCount ?? u.input_tokens ?? u.prompt_tokens,output:u.candidatesTokenCount ?? u.output_tokens ?? u.completion_tokens,thinking:u.thoughtsTokenCount ?? u.output_tokens_details?.reasoning_tokens ?? u.completion_tokens_details?.reasoning_tokens,total:u.totalTokenCount ?? u.total_tokens};
+    }
+    function apiError(response,data,provider) {
+        const detail=String(data?.error?.message || data?.message || response.statusText || '').slice(0,420);
+        const hint=({400:'Check model / protocol / thinking options.',401:'Check API key.',403:'Check project permission, key restriction or region.',404:'Model or endpoint not available to this key.',429:'Rate limit or API quota / billing.',500:'Provider server error.',503:'Provider busy; try again or switch provider.'})[response.status]||'';
+        return new Error(provider+' HTTP '+response.status+' · '+hint+' '+detail.replace(/(AIza[\w-]+|sk-[\w-]+)/g,'[key hidden]'));
+    }
+    async function callGemini(prompt, config=apiConfig, limit=outputBudget(prompt)) {
+        const response = await fetchWithTimeout(buildGeminiEndpoint(config), {
+            method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
+            body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:geminiGeneration(config,limit)})
+        },90000);
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok) throw apiError(response,data,'Gemini');
+        recordAIUsage(data,'gemini');
+        const output=extractGeminiText(data);
+        if(!output) throw new Error('Gemini returned no text: '+(data.candidates?.[0]?.finishReason||data.promptFeedback?.blockReason||'empty'));
         return output;
     }
-
-    function buildDeepSeekReasoning(value) {
-        return value || 'off';
+    async function callDeepSeek(prompt,config=apiConfig,limit=outputBudget(prompt)) {
+        return callOpenAICompatible(prompt,config,limit);
     }
 
-    function buildDeepSeekBody(prompt) {
-        const reasoningValue = buildDeepSeekReasoning(apiConfig.reasoning || 'off');
-        return {
-            model: apiConfig.model,
-            input: prompt,
-            reasoning: reasoningValue,
-            max_output_tokens: 6000,
-            stream: false
-        };
+    async function callOpenAICompatible(prompt,config=apiConfig,limit=outputBudget(prompt)) {
+        const response=await fetchWithTimeout(buildAIEndpoint(config),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+config.apiKey},body:JSON.stringify(buildRequestBody(config.provider,config,prompt,limit))},90000);
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok) throw apiError(response,data,AI_PROVIDERS[config.provider].label);
+        recordAIUsage(data,config.provider);
+        const out=extractAIText(data).trim();
+        if(!out) throw new Error('No text returned. Check model, thinking level and output limit.');
+        return out;
     }
-
-    async function callDeepSeek(prompt) {
-        const response = await fetchWithTimeout(buildAIEndpoint(apiConfig), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiConfig.apiKey },
-            body: JSON.stringify(buildDeepSeekBody(prompt))
-        }, 90000);
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            const message = data.error?.message || data.message || response.statusText || 'Request failed';
-            throw new Error('DeepSeek API error (' + response.status + '): ' + message);
-        }
-        const text = extractAIText(data).trim();
-        if (!text) throw new Error('DeepSeek API returned no text');
-        return text;
+    function fixJapanesePrompt(prompt, lang=currentLang) {
+        if(lang!=='ja') return prompt;
+        return prompt.replace(/"context"\s*:\s*"完整原句"/g,'"source": "orig"').replace(/context\s*=\s*完整原句/g,'source = orig（原句）或 gen（例句）');
     }
-
-    async function callOpenAI(prompt) { return callOpenAICompatible(prompt); }
-
-    async function callOpenAICompatible(prompt) {
-        const response = await fetchWithTimeout(buildAIEndpoint(apiConfig), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiConfig.apiKey },
-            body: JSON.stringify(buildRequestBody(apiConfig.provider, apiConfig, prompt))
-        }, 90000);
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            const message = data.error?.message || data.message || response.statusText || 'Request failed';
-            throw new Error((AI_PROVIDERS[apiConfig.provider]?.label || 'API') + ' API error (' + response.status + '): ' + message);
-        }
-        const text = extractAIText(data).trim();
-        if (!text) throw new Error((AI_PROVIDERS[apiConfig.provider]?.label || 'API') + ' API returned no text');
-        return text;
+    function buildAIImportPrompt(userPrompt,userText,lang=currentLang) {
+        return fixJapanesePrompt(userPrompt,lang)+'\n\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+userText;
     }
-
-    
-
-
-    function getDeepSeekVocabularyInstruction() {
-        const japaneseGate = currentLang === 'ja' ? `
-
-For Japanese vocabulary selection:
-
-The user's JLPT level is a HARD FILTER.
-
-Example:
-
-If the user says N4:
-- exclude obvious N5 vocabulary
-- exclude obvious N4 vocabulary
-- select vocabulary that is reasonably above N4
-- prioritize N3/N2/N1-level vocabulary and expressions
-- do not include basic words merely because they appear in a complex sentence
-
-IMPORTANT:
-Sentence difficulty does not automatically make every word in that sentence difficult.
-Judge EACH vocabulary item individually.
-If a word itself is elementary, exclude it even when the surrounding sentence is difficult.
-Do not treat kanji, word length, or sentence difficulty as automatic evidence that a word is difficult.` : '';
-
-        return `You are a vocabulary selection engine.
-
-Follow the user's stated language level strictly.
-
-Your task is NOT to extract every unknown word.
-
-Select ONLY vocabulary or expressions that are genuinely more difficult than the user's stated level.
-
-STRICT RULES:
-
-1. Do NOT extract every word from the text.
-2. Do NOT include basic vocabulary that is at or below the user's stated level.
-3. A word must be excluded if you are uncertain whether it is sufficiently difficult.
-4. Prefer fewer, higher-value items.
-5. The maximum number of vocabulary items is ${MAX_AI_IMPORT_WORDS}.
-6. Returning fewer than ${MAX_AI_IMPORT_WORDS} is correct.
-7. Returning zero items is correct if nothing qualifies.
-8. NEVER add easy words merely to reach the limit.
-9. Do not treat grammatical particles, basic auxiliary verbs, common function words, names, numbers, or ordinary elementary vocabulary as difficult vocabulary unless the user's instruction explicitly requests them.
-10. Preserve multi-word expressions as one item when their meaning depends on the expression as a whole.
-11. Do not split one expression into several vocabulary items merely to increase the count.
-12. Before producing the final answer, silently verify every selected item against the user's stated level.
-13. If more than ${MAX_AI_IMPORT_WORDS} candidates qualify, rank them by learning value and output ONLY the best ${MAX_AI_IMPORT_WORDS}.
-14. The limit of ${MAX_AI_IMPORT_WORDS} is absolute.
-15. Follow the exact output format required by the user's prompt.
-
-When the user's prompt says "all content above my level", this means:
-"all IMPORTANT learning-worthy difficult content, subject to the maximum item limit".
-It does NOT mean exhaustive token-by-token extraction.
-The maximum of ${MAX_AI_IMPORT_WORDS} always takes precedence.
-
-Use this internal process without revealing it:
-Step 1: Identify possible difficult vocabulary internally.
-Step 2: Reject candidates that are too easy, below/equal to the user's level, low learning value, duplicate, or merely inflected forms of another selected item.
-Step 3: Rank remaining candidates by learning value.
-Step 4: Return at most ${MAX_AI_IMPORT_WORDS}.
-
-IMPORTANT:
-${MAX_AI_IMPORT_WORDS} is a MAXIMUM, not a TARGET.
-A short answer containing only truly difficult items is better than a long answer containing easy items.${japaneseGate}`;
-    }
-
-    function buildAIImportPrompt(userPrompt, userText) {
-        const body = userPrompt + "\n\n下面是需要整理的文本：\n" + userText;
-        if (apiConfig.provider !== 'deepseek') return body;
-        return getDeepSeekVocabularyInstruction() + "\n\nUSER PROMPT:\n" + body;
-    }
-
-    function buildDeepSeekCorrectivePrompt(previousCount, userPrompt, userText) {
-        return getDeepSeekVocabularyInstruction() + `
-
-Your previous response violated the instructions.
-
-You returned ${previousCount} vocabulary items.
-
-The absolute maximum is ${MAX_AI_IMPORT_WORDS}.
-
-Re-evaluate the candidates.
-
-Remove:
-- vocabulary at or below the user's level
-- elementary vocabulary
-- low-value vocabulary
-- duplicates
-- unnecessary variants
-
-Return ONLY the most valuable items that genuinely exceed the user's stated level.
-
-Maximum: ${MAX_AI_IMPORT_WORDS}.
-
-Returning fewer than ${MAX_AI_IMPORT_WORDS} is preferred when appropriate.
-
-USER PROMPT AND ORIGINAL TEXT:
-` + userPrompt + "\n\n下面是需要整理的文本：\n" + userText;
-    }
-
-    function buildRequestBody(provider, config, prompt) {
-        if (config.protocol === 'chat') return { model: config.model, messages: [{ role: 'user', content: prompt }] };
-        const body = { model: config.model, input: prompt };
-        if (provider === 'openai' && config.reasoning && config.reasoning !== 'none') body.reasoning = { effort: config.reasoning };
+    function buildRequestBody(provider,config,prompt,limit=6000) {
+        const body=config.protocol==='chat'?{model:config.model,messages:[{role:'user',content:prompt}]}:{model:config.model,input:prompt};
+        if(provider==='deepseek') {
+            const effort=config.reasoning==='off'?'none':config.reasoning;
+            if(config.protocol==='chat') {body.max_tokens=limit;body.thinking={type:effort==='none'?'disabled':'enabled'};if(effort!=='none')body.reasoning_effort=effort;}
+            else {body.max_output_tokens=limit;body.reasoning={effort};}
+        } else if(provider==='openai') {
+            if(config.protocol==='chat')body.max_completion_tokens=limit;else body.max_output_tokens=limit;
+            if(/^gpt-5/.test(config.model)) {if(config.protocol==='chat')body.reasoning_effort=config.reasoning;else body.reasoning={effort:config.reasoning};}
+        } else {if(config.protocol==='chat')body.max_tokens=limit;else body.max_output_tokens=limit;}
         return body;
     }
 
@@ -3831,19 +3750,9 @@ USER PROMPT AND ORIGINAL TEXT:
         return responseJson.choices?.[0]?.message?.content || responseJson.choices?.[0]?.text || '';
     }
 
-    async function callAI(prompt) {
-        switch (apiConfig.provider) {
-            case 'gemini':
-                return callGemini(prompt);
-            case 'deepseek':
-                return callDeepSeek(prompt);
-            case 'openai':
-                return callOpenAI(prompt);
-            case 'custom':
-                return callOpenAICompatible(prompt);
-            default:
-                throw new Error('Unsupported AI provider.');
-        }
+    async function callAI(prompt,config=apiConfig,limit=outputBudget(prompt)) {
+        lastAIUsage=null;
+        return config.provider==='gemini'?callGemini(prompt,config,limit):callOpenAICompatible(prompt,config,limit);
     }
 
     let apiConfigStore = createDefaultAIConfigStore();
@@ -3877,7 +3786,7 @@ Example Trans: 他对自己个人的仪表非常讲究。`,
     "surface_form": "書けなかった",
     "dictionary_form": "書く",
     "reading": "かく",
-    "context": "完整原句"
+    "source": "orig"
   }
 ]
 \`\`\`
@@ -3887,7 +3796,7 @@ Example Trans: 他对自己个人的仪表非常讲究。`,
 surface_form = 句中实际出现的动词形式
 dictionary_form = 辞书形
 reading = 辞书形读音
-context = 完整原句
+source = orig（原句）或 gen（例句）
 不输出 verb_class
 不输出 conjugation_path
 不输出 A/I/U/E/O/音便
@@ -3932,8 +3841,9 @@ Example Trans: 我想和你谈谈这个问题。`
     let session = { queue: [], currentIndex: 0, phase: 'PREVIEW', lastInput: '' };
     let pendingMobileDelete = null;
     let sentenceSession = { items: [], index: 0, revealed: false, limit: null, viewed: 0 };
-    let sentenceAutoSpeak = true;
-    let sentenceAutoNext = false;
+    function readWoiPreference(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+    let sentenceAutoSpeak = readWoiPreference('woi.sentence.autoSpeak') !== 'false';
+    let sentenceAutoNext = readWoiPreference('woi.sentence.autoNext') === 'true';
     let sentenceAutoNextTimer = null;
     let sentenceAutoGeneration = 0;
     let sentenceSpeechRate = 0.9;
@@ -4209,7 +4119,7 @@ async function syncWordToCloud(wordObj, lang = currentLang) {
     const { error } = await sb
         .from('learning_resources')
         .insert({
-            id: crypto.randomUUID(),
+            id: woiUUID(),
             user_id: currentUser.id,
             lang: currentLang,
             name,
@@ -4419,7 +4329,7 @@ async function startStudyTimer() {
     // -------------------------
 
     const optimisticSession = {
-        id: crypto.randomUUID(),
+        id: woiUUID(),
         user_id: currentUser.id,
         lang: currentLang,
         start_time: new Date().toISOString(),
@@ -6468,7 +6378,7 @@ async function saveManualStudySession() {
         const { error } = await sb
             .from('study_sessions')
             .insert({
-                id: crypto.randomUUID(),
+                id: woiUUID(),
                 user_id: currentUser.id,
                 start_time: startDate.toISOString(),
                 end_time: endDate.toISOString(),
@@ -6507,9 +6417,7 @@ async function saveManualStudySession() {
         }
         
         // 3. 加载词库、资源、提示词
-        await loadWords();
-        await loadResources();
-        await loadPrompt();
+        await Promise.all([loadWords(),loadResources(),loadPrompt()]);
         await loadActiveStudySession();
         setupStudyTimerGestures();
         setupStudyAnalyticsControls();
@@ -6517,6 +6425,7 @@ async function saveManualStudySession() {
         // 加载本地 AI 配置；API Key 只从 localStorage 恢复，不从登录表单或云端读取。
         loadApiConfig();
         renderApiConfigForm();
+        setupAIControls();
         
         document.getElementById('set-new').value = settings.new;
         document.getElementById('set-rev').value = settings.rev;
@@ -6567,9 +6476,9 @@ async function saveManualStudySession() {
             const uChar = userInput[i];
             const tChar = targetText[i];
             if (!tChar || uChar.toLowerCase() !== tChar.toLowerCase()) {
-                html += `<span class="diff-wrong">${uChar}</span>`;
+                html += `<span class="diff-wrong">${escapeHtml(uChar)}</span>`;
             } else {
-                html += `<span class="diff-normal">${uChar}</span>`;
+                html += `<span class="diff-normal">${escapeHtml(uChar)}</span>`;
             }
         }
         return html;
@@ -6647,7 +6556,7 @@ async function saveManualStudySession() {
         prefetchUpcomingLearningVerbs();
 
         const isMobile = window.innerWidth <= 768;
-        let html = `<div class="word-title">${word.word}</div>`;
+        let html = `<div class="word-title">${escapeHtml(word.word)}</div>`;
 
         switch(session.phase) {
             case 'PREVIEW':
@@ -6656,7 +6565,7 @@ async function saveManualStudySession() {
                          <div class="preview-box"><b>${t('usage')}</b> ${renderClickableJapaneseSentence(word.genJP, word.verbData || [])} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('gen')">🔊</button></div>`;
                 break;
             case 'GEN_PROMPT':
-                html += `<span class="phase-tag">${t('phaseRecallUsage')}</span><div class="quiz-prompt">${word.genCN}</div>`;
+                html += `<span class="phase-tag">${t('phaseRecallUsage')}</span><div class="quiz-prompt">${escapeHtml(word.genCN)}</div>`;
                 if (!isMobile) {
                     html += `<input type="text" id="q-input" placeholder="${t('placeholderGen')}" autofocus style="width:100%; padding:15px; font-size:18px; box-sizing:border-box;">`;
                 }
@@ -6664,10 +6573,10 @@ async function saveManualStudySession() {
             case 'GEN_VERIFY':
                 html += `<span class="phase-tag">${t('phaseVerify')}</span>
                          ${!isMobile ? `<div class="diff-container">${getDiffHtml(session.lastInput, word.genJP)}</div>` : ''}
-                         <div class="answer-reveal"><b>${word.genJP}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('gen')">🔊</button><br>${word.genCN}</div>`;
+                         <div class="answer-reveal"><b>${escapeHtml(word.genJP)}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('gen')">🔊</button><br>${escapeHtml(word.genCN)}</div>`;
                 break;
             case 'ORIG_PROMPT':
-                html += `<span class="phase-tag">${t('phaseRecallContext')}</span><div class="quiz-prompt">${word.origCN}</div>`;
+                html += `<span class="phase-tag">${t('phaseRecallContext')}</span><div class="quiz-prompt">${escapeHtml(word.origCN)}</div>`;
                 if (!isMobile) {
                     html += `<input type="text" id="q-input" placeholder="${t('placeholderOrig')}" autofocus style="width:100%; padding:15px; font-size:18px; box-sizing:border-box;">`;
                 }
@@ -6675,17 +6584,17 @@ async function saveManualStudySession() {
             case 'ORIG_VERIFY':
                 html += `<span class="phase-tag">${t('phaseVerify')}</span>
                          ${!isMobile ? `<div class="diff-container">${getDiffHtml(session.lastInput, word.origJP)}</div>` : ''}
-                         <div class="answer-reveal"><b>${word.origJP}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('orig')">🔊</button><br>${word.origCN}</div>`;
+                         <div class="answer-reveal"><b>${escapeHtml(word.origJP)}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('orig')">🔊</button><br>${escapeHtml(word.origCN)}</div>`;
                 break;
         }
 
         html += `<div id="quick-edit" class="hidden" style="margin-top:20px; border-top:1px dashed var(--line); padding-top:15px;">
-            <input type="text" id="edit-word" value="${word.word}">
+            <input type="text" id="edit-word" value="${escapeHtml(word.word)}">
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
-                <input type="text" id="edit-genJP" value="${word.genJP}">
-                <input type="text" id="edit-genCN" value="${word.genCN}">
-                <input type="text" id="edit-origJP" value="${word.origJP}">
-                <input type="text" id="edit-origCN" value="${word.origCN}">
+                <input type="text" id="edit-genJP" value="${escapeHtml(word.genJP)}">
+                <input type="text" id="edit-genCN" value="${escapeHtml(word.genCN)}">
+                <input type="text" id="edit-origJP" value="${escapeHtml(word.origJP)}">
+                <input type="text" id="edit-origCN" value="${escapeHtml(word.origCN)}">
             </div>
             <button class="btn-action btn-primary" style="width:100%" onclick="saveQuickEdit()">${t('saved')}</button>
         </div>`;
@@ -6708,7 +6617,7 @@ async function saveManualStudySession() {
             if (e.code === 'Space') { e.preventDefault(); toggleSentenceTranslation(); }
             return;
         }
-        if (e.key === 'Tab') { e.preventDefault(); await handleEdit(); return; }
+        if (e.key === 'Tab' && !document.getElementById('panel-learn')?.classList.contains('hidden') && !document.getElementById('import-confirm-modal')?.classList.contains('show')) { e.preventDefault(); await handleEdit(); return; }
         
         const learnPanel = document.getElementById('panel-learn');
         if (learnPanel && !learnPanel.classList.contains('hidden')) {
@@ -9335,7 +9244,7 @@ function normalizeImportedVerb(v) {
         surface_form: String(v.surface_form || '').trim(),
         dictionary_form: String(v.dictionary_form || '').trim(),
         reading: String(v.reading || '').trim(),
-        source: String(v.source || '').trim().toLowerCase()
+        source: String(v.source || '').trim().toLowerCase(), context: String(v.context || '').trim()
     };
 }
 
@@ -9351,8 +9260,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         .map(normalizeImportedVerb)
         .filter(v =>
             v.surface_form &&
-            v.dictionary_form &&
-            (v.source === 'orig' || v.source === 'gen')
+            v.dictionary_form
         );
 
     for (const w of parsedWords) {
@@ -9364,20 +9272,9 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             w.genJP || ''
         );
 
-        w.verbData = normalized.filter(v => {
-            if (v.source === 'orig') {
-                return plainOrig.includes(
-                    v.surface_form
-                );
-            }
-
-            if (v.source === 'gen') {
-                return plainGen.includes(
-                    v.surface_form
-                );
-            }
-
-            return false;
+        w.verbData = normalized.flatMap(v => {
+            const sides = v.source==='orig'||v.source==='gen' ? [v.source] : ['orig','gen'];
+            return sides.filter(source=>{const sentence=source==='orig'?plainOrig:plainGen;return sentence.includes(v.surface_form)&&(!v.context||sentence.includes(stripJapaneseFurigana(v.context)));}).map(source=>({surface_form:v.surface_form,dictionary_form:v.dictionary_form,reading:v.reading,source}));
         });
     }
 
@@ -9385,10 +9282,11 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 }
 
 
+    function woiUUID(){if(crypto.randomUUID)return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');}
     function parseAIImportWords(text) {
         const extracted = extractWoiVerbJSON(text || '');
 
-        const cleanedText = extracted.cleanText.replace(/\*+/g, '');
+        const cleanedText = extracted.cleanText.replace(/\*+/g, '').replace(/^\s*```[^\n]*$/gm,'').replace(/^\s*(?:[-•]\s*)?(\d{1,2})[.)、．]\s+/gm,(_,n)=>String.fromCodePoint(0x2460+Math.min(19,Math.max(0,+n-1)))+' ').replace(/^\s+(?=[①-⑳㉑-㉟㊱-㊵])/gm,'');
 
         const blocks = cleanedText.split(
             /\n(?=[①-⑳㉑-㉟㊱-㊵])/
@@ -9399,10 +9297,10 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         for (const block of blocks) {
             const lines = block
                 .split('\n')
-                .map(l => l.trim());
+                .map(l => l.trim().replace(/^[-•]\s*/, '').replace(/^(原[句文]|例[句文]|原[句文]翻[译訳]|例[句文]翻[译訳]|原文訳|例文訳)\s*[:：]\s*/,'$1：').replace(/^(Original Trans|Example Trans|Original|Example)\s*[:：]\s*/i,(_,k)=>({original:'Original',example:'Example','original trans':'Original Trans','example trans':'Example Trans'})[k.toLowerCase()]+':'));
 
             let w = {
-                id: crypto.randomUUID(),
+                id: woiUUID(),
                 status: 'new',
                 deleted: false,
                 count: 0,
@@ -9432,16 +9330,16 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
                 }
 
                 if (
-                    l.startsWith('例句：') ||
+                    l.startsWith('例句：') || l.startsWith('例文：') ||
                     l.startsWith('Example:')
                 ) {
                     w.genJP = l
-                        .replace(/^(例句：|Example:)/, '')
+                        .replace(/^(例[句文]：|Example:)/, '')
                         .trim();
                 }
 
                 if (
-                    l.startsWith('原句翻译：') ||
+                    l.startsWith('原句翻译：') || l.startsWith('原文翻译：') || l.startsWith('原句翻訳：') || l.startsWith('原文翻訳：') ||
                     l.startsWith('原文訳：') ||
                     l.startsWith('Original Trans:')
                 ) {
@@ -9454,7 +9352,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
                 }
 
                 if (
-                    l.startsWith('例句翻译：') ||
+                    l.startsWith('例句翻译：') || l.startsWith('例文翻译：') || l.startsWith('例句翻訳：') || l.startsWith('例文翻訳：') ||
                     l.startsWith('例文訳：') ||
                     l.startsWith('Example Trans:')
                 ) {
@@ -9478,90 +9376,38 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         );
     }
 
-    function showImportConfirm() {
-        if (pendingImportWords.length === 0) {
-            pendingImportWords = parseAIImportWords(document.getElementById('import-area').value);
-        }
-
-        if (pendingImportWords.length > MAX_AI_IMPORT_WORDS) {
-            console.warn(`[AI] ${apiConfig.provider === 'deepseek' ? 'DeepSeek' : 'Provider'} violated vocabulary limit: ${pendingImportWords.length} items returned.`);
-            pendingImportWords = pendingImportWords.slice(0, MAX_AI_IMPORT_WORDS);
-        }
-
-        if (pendingImportWords.length === 0) {
-            alert(currentLang === 'ja' ? '単語が見つかりませんでした' : 'No words found');
-            return;
-        }
-        
-        // 统计语言分布
-        const importCounts = Object.fromEntries(SUPPORTED_LANGUAGES.map(lang => [lang, 0]));
-        const targetLang = getImportTargetLang();
-        pendingImportWords.forEach(() => {
-            importCounts[targetLang] = (importCounts[targetLang] || 0) + 1;
-        });
-        
-        // 更新确认对话框
-        SUPPORTED_LANGUAGES.forEach(lang => {
-            const el = document.getElementById(`confirm-${lang}-count`);
-            if (el) el.textContent = importCounts[lang] + ' ' + getImportCountUnit();
-        });
-        document.getElementById('confirm-total-count').textContent = pendingImportWords.length + ' ' + getImportCountUnit();
-        
-        // 显示对话框
+    let pendingImportLang=null, importWriting=false, aiBusy=false, aiCache=null;
+    function validImportWord(w) {return ['word','origJP','genJP','origCN','genCN'].every(k=>typeof w[k]==='string'&&w[k].trim());}
+    function showImportConfirm(candidate=null,lang=currentLang,limit=MAX_AI_IMPORT_WORDS) {
+        if(aiBusy && candidate===null || importWriting)return;
+        const raw=candidate || parseAIImportWords(document.getElementById('import-area').value);
+        const existing=new Set(words.filter(w=>!w.deleted).map(w=>normalizeWordKey(w.word)));
+        let duplicate=0,invalid=0,overflow=0;const accepted=[];
+        for(const w of raw){if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
+        pendingImportWords=accepted;pendingImportLang=lang;
+        const summary=`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`;
+        setAIStatus(summary,accepted.length===0);
+        if(!accepted.length){pendingImportLang=null;return;}
+        document.getElementById('import-check-summary').textContent=summary;
+        SUPPORTED_LANGUAGES.forEach(l=>{const el=document.getElementById(`confirm-${l}-count`);el.textContent=l===lang?accepted.length:0;el.parentElement.classList.toggle('woi-zero',l!==lang);});
+        document.getElementById('confirm-total-count').textContent=accepted.length;
         document.getElementById('import-confirm-modal').classList.add('show');
     }
-    
-    // 隐藏导入确认对话框
-    function hideImportConfirm() {
-        document.getElementById('import-confirm-modal').classList.remove('show');
-        pendingImportWords = [];
+    function hideImportConfirm(){if(importWriting)return;document.getElementById('import-confirm-modal').classList.remove('show');pendingImportWords=[];pendingImportLang=null;}
+    async function confirmImport(){
+        if(importWriting||!pendingImportWords.length)return;
+        if(currentLang!==pendingImportLang){hideImportConfirm();setAIStatus('Language changed. Please import again.',true);return;}
+        importWriting=true;const batch=pendingImportWords.slice(), lang=pendingImportLang;
+        const btn=document.querySelector('.btn-text-confirm');btn.disabled=true;
+        try{
+            const rows=batch.map(w=>({id:w.id,user_id:currentUser.id,word:w.word,orig_jp:w.origJP,gen_jp:w.genJP,orig_cn:w.origCN,gen_cn:w.genCN,status:w.status||'new',next_time:new Date(w.nextTime).toISOString(),review_count:w.count||0,deleted:false,...(lang==='ja'?{verb_data:w.verbData||[]}:{})}));
+            const {error}=await sb.from(getTableName(lang)).upsert(rows);
+            if(error)throw error;
+            words.push(...batch);save();document.getElementById('import-area').value='';pendingImportWords=[];pendingImportLang=null;document.getElementById('import-confirm-modal').classList.remove('show');prepareSession();showPanel('learn');setAIStatus('Imported '+batch.length);
+        }catch(e){document.getElementById('import-check-summary').textContent='Save failed. Data retained; retry. '+e.message;setAIStatus('Save failed. Data retained.',true);}
+        finally{importWriting=false;btn.disabled=false;}
     }
-    
-    // 确认导入
-    async function confirmImport() {
-        document.getElementById('import-confirm-modal').classList.remove('show');
-        
-        if (pendingImportWords.length === 0) return;
-        
-        // 导入时先去重：同时检查现有词库和本次批次，避免刚清理完又产生重复
-        const existingKeys = new Set(
-            words.filter(w => !w.deleted).map(w => normalizeWordKey(w.word)).filter(Boolean)
-        );
-        const batchKeys = new Set();
-        let skippedDuplicates = 0;
 
-        for (let w of pendingImportWords) {
-            const key = normalizeWordKey(w.word);
-            const wordLang = getImportTargetLang();
-
-            if (!key || existingKeys.has(key) || batchKeys.has(key)) {
-                skippedDuplicates++;
-                continue;
-            }
-
-            batchKeys.add(key);
-            await syncWordToCloud(w, wordLang);
-
-            // words 只代表当前语言的本地词库，避免混合语言导入后暂时串库
-            if (wordLang === currentLang) {
-                words.push(w);
-                existingKeys.add(key);
-            }
-        }
-        
-        save();
-        document.getElementById('import-area').value = '';
-        pendingImportWords = [];
-        prepareSession();
-        showPanel('learn');
-
-        if (skippedDuplicates > 0) {
-            const statusEl = document.getElementById('ai-status');
-            statusEl.textContent = currentLang === 'ja'
-                ? `重複 ${skippedDuplicates} 件をスキップしました`
-                : `已跳过 ${skippedDuplicates} 个重复词汇`;
-        }
-    }
 
     // 旧版导入函数（保留兼容性）
     async function handleImport() {
@@ -9573,11 +9419,11 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         body.innerHTML = words.filter(w => !w.deleted).map((w, i) => {
             const idx = words.indexOf(w);
             return `<tr>
-                <td><input class="lib-input" value="${w.word}" onchange="words[${idx}].word=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${w.origJP}" onchange="words[${idx}].origJP=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${w.origCN}" onchange="words[${idx}].origCN=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${w.genJP}" onchange="words[${idx}].genJP=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${w.genCN}" onchange="words[${idx}].genCN=this.value;save();syncWordToCloud(words[${idx}]);"></td>
+                <td><input class="lib-input" value="${escapeHtml(w.word)}" onchange="words[${idx}].word=this.value;save();syncWordToCloud(words[${idx}]);"></td>
+                <td><input class="lib-input" value="${escapeHtml(w.origJP)}" onchange="words[${idx}].origJP=this.value;save();syncWordToCloud(words[${idx}]);"></td>
+                <td><input class="lib-input" value="${escapeHtml(w.origCN)}" onchange="words[${idx}].origCN=this.value;save();syncWordToCloud(words[${idx}]);"></td>
+                <td><input class="lib-input" value="${escapeHtml(w.genJP)}" onchange="words[${idx}].genJP=this.value;save();syncWordToCloud(words[${idx}]);"></td>
+                <td><input class="lib-input" value="${escapeHtml(w.genCN)}" onchange="words[${idx}].genCN=this.value;save();syncWordToCloud(words[${idx}]);"></td>
                 <td><button onclick="deleteWordFromLib(${idx})" class="btn-danger">${t('hintDelete')}</button></td>
             </tr>`;
         }).join('');
@@ -10215,12 +10061,12 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
 
     function toggleSentenceAutoSpeak() {
-        sentenceAutoSpeak = !sentenceAutoSpeak;
+        sentenceAutoSpeak = !sentenceAutoSpeak; try{localStorage.setItem('woi.sentence.autoSpeak',String(sentenceAutoSpeak));}catch(e){}
         renderSentence(sentenceAutoSpeak);
     }
 
     function toggleSentenceAutoNext() {
-        sentenceAutoNext = !sentenceAutoNext;
+        sentenceAutoNext = !sentenceAutoNext; try{localStorage.setItem('woi.sentence.autoNext',String(sentenceAutoNext));}catch(e){}
         if (!sentenceAutoNext) {
             cancelSentenceAutoNext();
             renderSentence(false);
@@ -10261,7 +10107,7 @@ if (sentenceSession.index >= sentenceSession.items.length) {
 
 const item = sentenceSession.items[sentenceSession.index];
         const transHtml = sentenceSession.revealed
-            ? `<div class="sentence-translation">${item.trans || '—'}</div>`
+            ? `<div class="sentence-translation">${escapeHtml(item.trans || '—')}</div>`
             : '';
         const autoSpeakText = getLanguageText({ en: 'Auto Read', ja: '自動朗読', pt: 'Leitura auto', ko: '자동 읽기', es: 'Lectura auto' });
         const autoNextText = getLanguageText({ en: 'Auto Next', ja: '自動送り', pt: 'Avanço auto', ko: '자동 넘김', es: 'Avance auto' });
@@ -10281,8 +10127,9 @@ const item = sentenceSession.items[sentenceSession.index];
                     item.verbData || []
                 )}
             </div>
-            ${item.word ? `<div class="sentence-word">${item.word}</div>` : ''}
+            ${item.word ? `<div class="sentence-word">${escapeHtml(item.word)}</div>` : ''}
             ${transHtml}
+            <div class="sentence-copy-tools"><button onclick="previousSentence()" aria-label="Previous sentence">‹</button><button onclick="copyCurrentSentence(this)">${getLanguageText({en:'Copy sentence',ja:'文をコピー',pt:'Copiar frase',ko:'문장 복사',es:'Copiar frase'})}</button></div>
            <div class="sentence-actions">
     <button
         class="btn-action btn-primary sentence-next-action"
@@ -10344,6 +10191,8 @@ const item = sentenceSession.items[sentenceSession.index];
         renderSentence(false, true);
     }
 
+    function previousSentence(){if(sentenceSession.index>0){cancelSentenceAutoNext();sentenceSession.index--;sentenceSession.revealed=false;renderSentence(true);}}
+    async function copyCurrentSentence(btn){const item=sentenceSession.items[sentenceSession.index];if(item){const ok=await safeCopy(item.text);if(ok){const old=btn.textContent;btn.textContent='✓';setTimeout(()=>btn.textContent=old,900);}else alert('Copy failed');}}
     function nextSentence(manual = true) {
         if (manual) cancelSentenceAutoNext();
         if (sentenceSession.items.length === 0) return;
@@ -10621,103 +10470,53 @@ const item = sentenceSession.items[sentenceSession.index];
         await savePromptToCloud();
     }
 
-    function saveApiConfig() {
-    apiConfig = getCurrentProviderFormConfig();
-    apiConfigStore.activeProvider = apiConfig.provider;
-    apiConfigStore.providers[apiConfig.provider] = apiConfig;
-    localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(apiConfigStore));
-    renderApiConfigForm();
-    const status = document.getElementById('ai-status');
-    status.textContent = getLanguageText({ en: 'API settings saved locally', ja: 'API設定をこのブラウザに保存しました', pt: 'Configurações da API salvas localmente', ko: 'API 설정이 이 브라우저에 저장되었습니다', es: 'Configuración de API guardada localmente' });
-    setTimeout(() => { status.textContent = ''; }, 2000);
-}
-
-function clearApiConfig() {
-    if (!confirm(getLanguageText({ en: 'Clear local AI API settings on this browser?', ja: 'このブラウザのAI API設定を削除しますか？', pt: 'Limpar as configurações locais da API neste navegador?', ko: '이 브라우저의 로컬 AI API 설정을 삭제할까요?', es: '¿Borrar la configuración local de API en este navegador?' }))) return;
-    const providerKey = apiConfig.provider;
-    apiConfigStore.providers[providerKey] = normalizeProviderConfig(providerKey);
-    apiConfig = apiConfigStore.providers[providerKey];
-    localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(apiConfigStore));
-    renderApiConfigForm();
-    const status = document.getElementById('ai-status');
-    status.textContent = getLanguageText({ en: 'Local API settings cleared', ja: 'ローカルAPI設定を削除しました', pt: 'Configurações locais da API limpas', ko: '로컬 API 설정이 삭제되었습니다', es: 'Configuración local de API borrada' });
-    setTimeout(() => { status.textContent = ''; }, 2000);
-}
-
-    async function aiImport() {
-        loadApiConfig();
-        renderApiConfigForm();
-        const userText = document.getElementById('import-area').value.trim();
-        const promptText = document.getElementById('prompt-content').value.trim();
-        const statusEl = document.getElementById('ai-status');
-        if (!apiConfig.apiKey) {
-            statusEl.textContent = getLanguageText({ en: 'Please enter API KEY', ja: 'API KEYを入力してください', pt: 'Insira a API KEY', ko: 'API KEY를 입력하세요', es: 'Introduce la API KEY' });
-            return;
-        }
-        if (!userText || !promptText) {
-            statusEl.textContent = getLanguageText({ en: 'Text or prompt is empty', ja: 'テキストまたはプロンプトが空です', pt: 'Texto ou prompt vazio', ko: '텍스트 또는 프롬프트가 비어 있습니다', es: 'El texto o el prompt está vacío' });
-            return;
-        }
-        statusEl.textContent = (AI_PROVIDERS[apiConfig.provider]?.label || 'API') + ' processing... (' + apiConfig.model + ')';
-        try {
-            let content = await callAI(buildAIImportPrompt(promptText, userText));
-            let parsedWords = parseAIImportWords(content);
-            let retried = false;
-
-            if (apiConfig.provider === 'deepseek' && parsedWords.length > MAX_AI_IMPORT_WORDS) {
-                console.warn(`[AI] DeepSeek violated vocabulary limit: ${parsedWords.length} items returned.`);
-                retried = true;
-                statusEl.textContent = 'DeepSeek returned too many items; correcting once...';
-                content = await callAI(buildDeepSeekCorrectivePrompt(parsedWords.length, promptText, userText));
-                parsedWords = parseAIImportWords(content);
-                if (parsedWords.length > MAX_AI_IMPORT_WORDS) {
-                    console.warn(`[AI] DeepSeek did not follow the vocabulary limit after retry: ${parsedWords.length} items returned.`);
-                    statusEl.textContent = 'DeepSeek did not follow the vocabulary limit.';
-                }
-            }
-
-            if (parsedWords.length > MAX_AI_IMPORT_WORDS) {
-                console.warn(`[AI] ${apiConfig.provider === 'deepseek' ? 'DeepSeek' : 'Provider'} violated vocabulary limit: ${parsedWords.length} items returned.`);
-                parsedWords = parsedWords.slice(0, MAX_AI_IMPORT_WORDS);
-            }
-
-            pendingImportWords = parsedWords;
-            statusEl.textContent = getLanguageText({ en: retried ? 'AI corrected, parsing...' : 'AI complete, parsing...', ja: retried ? 'AI修正完了、解析中...' : 'AI完了、解析中...', pt: retried ? 'IA corrigida, analisando...' : 'IA concluída, analisando...', ko: retried ? 'AI 수정 완료, 분석 중...' : 'AI 완료, 분석 중...', es: retried ? 'IA corregida, analizando...' : 'IA completada, analizando...' });
-            showImportConfirm();
-        } catch (e) {
-            console.error('AI request failed:', e.message);
-            statusEl.textContent = e.message;
-        }
+    function setAIStatus(message,error=false){const el=document.getElementById('ai-status');if(el){el.textContent=message;el.dataset.error=String(error);}}
+    function persistAIConfig(){try{localStorage.setItem(AI_CONFIG_STORAGE_KEY,JSON.stringify(apiConfigStore));return true;}catch(e){setAIStatus('Browser storage unavailable. Configuration retained only for this session.',true);return false;}}
+    function captureAIConfig(){apiConfig=getCurrentProviderFormConfig();apiConfig.apiKey=apiConfig.apiKey.trim();apiConfigStore.activeProvider=apiConfig.provider;apiConfigStore.providers[apiConfig.provider]=apiConfig;return persistAIConfig();}
+    function saveApiConfig(){const ok=captureAIConfig();renderApiConfigForm();if(ok)setAIStatus('API settings saved on this browser.');}
+    function quickProviderChange(){document.getElementById('ai-provider').value=document.getElementById('ai-quick-provider').value;handleAIProviderChange();}
+    function setupAIControls(){['ai-api-url','ai-api-key','ai-model','ai-protocol','ai-reasoning'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{captureAIConfig();renderApiConfigForm();}));}
+    function clearApiConfig(){if(!confirm('Clear the selected API configuration on this browser?'))return;const k=apiConfig.provider;apiConfigStore.providers[k]=normalizeProviderConfig(k);apiConfig=apiConfigStore.providers[k];persistAIConfig();renderApiConfigForm();setAIStatus('Selected local API cleared.');}
+    function toggleKeyVisibility(){const el=document.getElementById('ai-api-key');el.type=el.type==='password'?'text':'password';}
+    function showAIUsage(){const u=lastAIUsage||{};document.getElementById('ai-usage').textContent=Object.values(u).some(v=>v!=null)?`Tokens · Input ${u.input??'—'} · Output ${u.output??'—'} · Thinking ${u.thinking??'—'} · Total ${u.total??'—'}`:'';}
+    function validConfig(c){if(!c.apiKey||!c.model||!c.baseUrl)throw new Error('API key, model and base URL are required.');const u=new URL(c.baseUrl);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))throw new Error('Use an HTTPS API endpoint.');if(u.username||u.password||u.search||u.hash)throw new Error('Base URL must not contain credentials, query or fragment.');}
+    function aiFailure(e,c){return (e.name==='AbortError'?'Request timed out; retry manually.':e instanceof TypeError?'Network / CORS error. Check connection and endpoint.':String(e.message||e)).split(c?.apiKey||'\u0000').join('[key hidden]');}
+    async function testAIConfig(){if(aiBusy)return;captureAIConfig();const c={...apiConfig};aiBusy=true;try{validConfig(c);setAIStatus('Testing '+c.model+'…');const out=await callAI('Reply with OK only.',c,128);showAIUsage();setAIStatus('Connection OK · '+c.model+' · '+out.slice(0,60));}catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;}}
+    async function loadModelList(){if(aiBusy)return;captureAIConfig();const c={...apiConfig};aiBusy=true;try{if(!c.apiKey||!c.baseUrl)throw new Error('Save API key and base URL first.');validConfig({...c,model:c.model||'list'});setAIStatus('Loading models…');const res=await fetchWithTimeout(normalizeBaseUrl(c.baseUrl)+'/models',{headers:c.provider==='gemini'?{'x-goog-api-key':c.apiKey}:{Authorization:'Bearer '+c.apiKey}},20000);const d=await res.json().catch(()=>({}));if(!res.ok)throw apiError(res,d,AI_PROVIDERS[c.provider].label);const names=c.provider==='gemini'?(d.models||[]).filter(m=>!m.supportedGenerationMethods||m.supportedGenerationMethods.includes('generateContent')).map(m=>m.name.replace(/^models\//,'')):(d.data||[]).map(m=>m.id);if(!names.length)throw new Error('No text models listed; enter model manually.');if(apiConfig.provider!==c.provider)return;const list=document.getElementById('ai-model-options');list.replaceChildren(...names.map(n=>{const o=document.createElement('option');o.value=n;return o;}));setAIStatus(names.length+' models found. Choose or type in Model.');}catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;}}
+    function rememberImport(text){if(text)try{sessionStorage.setItem('woi.import.last.'+currentLang,text);}catch(e){} }
+    function restoreImport(){if(aiBusy||importWriting)return;const area=document.getElementById('import-area');let text='';try{text=sessionStorage.getItem('woi.import.last.'+currentLang)||'';}catch(e){}if(text&&(!area.value||confirm('Replace current input?'))){area.value=text;area.focus();}else if(!text)setAIStatus('No previous input in this tab.');}
+    function clearImport(){if(aiBusy||importWriting)return;const area=document.getElementById('import-area');rememberImport(area.value);area.value='';area.focus();}
+    async function pasteImport(){if(aiBusy||importWriting)return;const area=document.getElementById('import-area');try{const text=await navigator.clipboard.readText();if(text){rememberImport(area.value);area.value=text;}area.focus();}catch(e){area.focus();setAIStatus('Use Ctrl+V / long-press Paste. Browser blocked clipboard access.');}}
+    async function safeCopy(text){try{await navigator.clipboard.writeText(text);return true;}catch(e){const temp=document.createElement('textarea');temp.value=text;temp.style.position='fixed';temp.style.opacity='0';document.body.appendChild(temp);temp.select();let ok=false;try{ok=document.execCommand('copy');}catch(e){}temp.remove();return ok;}}
+    async function copyPrompt(e){if(aiBusy||importWriting)return;const area=document.getElementById('import-area');const text=area.value.trim();const prompt=document.getElementById('prompt-content').value.trim();const request=text?buildAIImportPrompt(prompt,text):fixJapanesePrompt(prompt);const btn=e.currentTarget||e.target;if(await safeCopy(request)){rememberImport(text);if(area.value.trim()===text)area.value='';btn.textContent=t('copied');setTimeout(()=>btn.textContent=t('btnCopy'),1000);setAIStatus('Copied. Paste AI result here; Restore retrieves original.');}else setAIStatus('Copy failed. Original retained.',true);}
+    async function aiImport(){
+        if(aiBusy||importWriting||document.getElementById('import-confirm-modal').classList.contains('show'))return;
+        captureAIConfig();const c={...apiConfig}, lang=currentLang, area=document.getElementById('import-area'), text=area.value.trim(), prompt=document.getElementById('prompt-content').value.trim(), btn=document.getElementById('ai-import-button');
+        if(!text||!prompt){setAIStatus('Text or prompt is empty.',true);return;}
+        try{validConfig(c);}catch(e){document.getElementById('ai-settings').open=true;setAIStatus(e.message,true);return;}
+        rememberImport(text);aiBusy=true;btn.disabled=true;area.readOnly=true;const before=btn.textContent;btn.textContent='…';
+        try{const request=buildAIImportPrompt(prompt,text,lang);const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
+            if(aiCache?.key===cacheKey){content=aiCache.content;lastAIUsage=aiCache.usage;setAIStatus('Using previous result; no API request.');}
+            else{setAIStatus(c.model+' · Processing…');content=await callAI(request,c);aiCache={key:cacheKey,content,usage:lastAIUsage};}
+            showAIUsage();if(currentLang!==lang)throw new Error('Language changed. Please try again.');
+            const items=parseAIImportWords(content);const cap=getPromptLimit(prompt);if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,cap);
+            if(!pendingImportWords.length&&!items.some(validImportWord)){area.value=content;setAIStatus('No valid items parsed. AI response retained for manual correction; Restore retrieves original.',true);}
+        }catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;btn.disabled=false;area.readOnly=false;btn.textContent=before;}
     }
+    // Optional encrypted account backup; no raw API keys are sent to Supabase.
+    const VAULT_FIELD='woi_api_vault_v1';
+    function vaultStatus(msg){document.getElementById('vault-status').textContent=msg;}
+    function bytes64(a){return btoa(String.fromCharCode(...new Uint8Array(a)));}
+    function from64(a){return Uint8Array.from(atob(a),c=>c.charCodeAt(0));}
+    async function vaultKey(pass,salt){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
+    async function sealVault(data,pass){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await vaultKey(pass,salt);const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(data)));return {v:1,s:bytes64(salt),i:bytes64(iv),c:bytes64(enc)};}
+    async function openVault(v,pass){if(!v||v.v!==1)throw new Error('No compatible backup.');const key=await vaultKey(pass,from64(v.s));const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(v.i)},key,from64(v.c));const parsed=JSON.parse(new TextDecoder().decode(data));if(!parsed.providers)throw new Error('Invalid backup');return normalizeAIConfigStore(parsed);}
+    function askVaultPass(confirmPass=false){const p=prompt('Separate encryption passphrase (12+ characters). Keep it safe; it cannot be recovered.');if(p===null)return null;if(p.length<12)throw new Error('Use at least 12 characters.');if(confirmPass&&prompt('Repeat encryption passphrase:')!==p)throw new Error('Passphrases do not match.');return p;}
+    let vaultBusy=false;
+    async function saveApiVault(){if(vaultBusy)return;vaultBusy=true;try{captureAIConfig();if(!crypto.subtle)throw new Error('Open Woi via HTTPS or a secure local context.');if(!Object.values(apiConfigStore.providers).some(c=>c.apiKey))throw new Error('No API keys to back up.');const p=askVaultPass(true);if(p===null)return;if(!confirm('Replace the encrypted cloud API backup for this Woi account?'))return;vaultStatus('Encrypting…');const payload=await sealVault(apiConfigStore,p);const {error}=await sb.auth.updateUser({data:{[VAULT_FIELD]:payload}});if(error)throw error;vaultStatus('Encrypted cloud backup saved. Restore on another device using the same passphrase.');}catch(e){vaultStatus('Backup failed: '+e.message);}finally{vaultBusy=false;}}
+    async function restoreApiVault(){if(vaultBusy)return;vaultBusy=true;try{if(!crypto.subtle)throw new Error('Open Woi via HTTPS or a secure local context.');const {data,error}=await sb.auth.getUser();if(error)throw error;const v=data.user?.user_metadata?.[VAULT_FIELD];if(!v)throw new Error('No cloud backup for this account.');const p=askVaultPass();if(p===null)return;vaultStatus('Decrypting…');const restored=await openVault(v,p);if(!confirm('Replace local API profiles with this backup?')){vaultStatus('Cancelled.');return;}apiConfigStore=restored;apiConfig=restored.providers[restored.activeProvider];const saved=persistAIConfig();renderApiConfigForm();vaultStatus(saved?'Restored and saved on this browser.':'Restored for this session; local storage unavailable.');}catch(e){vaultStatus('Restore failed: '+(e.name==='OperationError'?'Incorrect passphrase or damaged backup.':e.message));}finally{vaultBusy=false;}}
+    async function deleteApiVault(){if(vaultBusy||!confirm('Delete encrypted cloud backup? Local keys are not affected.'))return;vaultBusy=true;try{const {error}=await sb.auth.updateUser({data:{[VAULT_FIELD]:null}});if(error)throw error;vaultStatus('Cloud backup deleted.');}catch(e){vaultStatus('Delete failed: '+e.message);}finally{vaultBusy=false;}}
 
-    async function copyPrompt(e) { 
-        const promptText = document.getElementById('prompt-content').value.trim();
-        const importArea = document.getElementById('import-area');
-        const importText = importArea.value.trim();
-        const textToCopy = importText ? `${promptText}\n\n${importText}` : promptText;
-
-        try {
-            await navigator.clipboard.writeText(textToCopy);
-        } catch (err) {
-            // 兼容不允许 Clipboard API 的本地页面/旧浏览器
-            const temp = document.createElement('textarea');
-            temp.value = textToCopy;
-            temp.style.position = 'fixed';
-            temp.style.opacity = '0';
-            document.body.appendChild(temp);
-            temp.select();
-            document.execCommand('copy');
-            document.body.removeChild(temp);
-        }
-
-        // 复制成功后清空“新词导入”输入栏，避免下次重复发送旧内容。
-        importArea.value = '';
-
-        e.target.innerText = t('copied'); 
-        setTimeout(() => { 
-            e.target.innerText = t('btnCopy'); 
-        }, 1500); 
-    }
 
 function showLoginPage(message = "") {
     document.body.innerHTML = `
@@ -10875,7 +10674,6 @@ async function startWoi() {
     }
 
     try {
-        await loadDailyLogFromCloud();
         await init();
     } catch (error) {
         console.error('Woi initialization failed:', error);
