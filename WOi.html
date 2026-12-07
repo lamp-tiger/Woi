@@ -2330,12 +2330,14 @@
 .verb-tree-dialog .verb-u-scale{width:max-content;min-width:390px;max-width:none;margin:0 auto}
 .verb-tree-dialog .verb-u-stage{width:390px;height:154px}
 .verb-tree-dialog .verb-path-branch{width:max-content;min-width:390px;max-width:none;padding:6px 8px 12px;box-sizing:border-box}
-.verb-path-sibling-grid{display:grid;grid-template-columns:repeat(var(--branch-count),minmax(0,1fr));gap:10px;align-items:start}
+.verb-path-sibling-grid{display:grid;grid-template-columns:repeat(var(--branch-count),minmax(0,1fr));gap:14px;align-items:start}
 .verb-path-lane{display:flex;flex-direction:column;align-items:center;min-width:0;gap:0}
 .verb-tree-dialog .verb-path-cell{width:100%;max-width:210px;min-width:82px;white-space:normal;overflow-wrap:anywhere;line-height:1.4;padding:8px 10px}
 .verb-tree-dialog .verb-path-op{color:#4b5364;font-size:10px}
 .verb-tree-dialog .verb-prop-terminal .verb-path-op{color:#fff}
-.verb-tree-dialog .verb-path-cell.path-lit,.verb-tree-dialog .verb-u-category.main.path-lit{outline:2px solid #bd9653;outline-offset:2px;box-shadow:none}
+.verb-tree-dialog .verb-path-cell.path-lit,.verb-tree-dialog .verb-u-category.main.path-lit{outline:2px solid #ffc45a;outline-offset:1px;box-shadow:0 0 0 3px rgba(255,222,148,.34),0 0 11px rgba(255,182,65,.48)}
+.verb-tree-dialog .verb-path-cell.path-lit{position:relative;z-index:2}
+.verb-tree-dialog .verb-path-line{height:20px;flex-basis:20px}
 .verb-tree-note{padding:8px;text-align:center;white-space:normal;max-width:390px;margin:auto;font-size:12px;color:#596174}
 .verb-tree-dialog .verb-u-side-form{max-width:102px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
@@ -6671,7 +6673,7 @@ async function saveManualStudySession() {
         session.queue = [...news, ...revs, ...rels];
     }
 
-    const VERB_ENGINE_VERSION = 3;
+    const VERB_ENGINE_VERSION = 4;
 
     const verbPathMemoryCache = new Map();
     const verbDictionaryMemoryCache = new Map();
@@ -7407,7 +7409,7 @@ async function saveManualStudySession() {
 
         if (!base) return [];
 
-        return TE_CONNECTOR_VERBS.map(item => ({
+        return [{functionName:'te-request', memoryCategory:null, surface:base+'ください', outputClass:'terminal', connectorPrefix:base, connectorDictionaryForm:'くださる'}, ...TE_CONNECTOR_VERBS.map(item => ({
             functionName: `connector-${item.dictionaryForm}`,
 
             memoryCategory: null,
@@ -7426,7 +7428,7 @@ async function saveManualStudySession() {
 
             connectorPrefix:
                 base
-        }));
+        }))];
     }
 
 
@@ -8629,7 +8631,7 @@ return results.filter(path => path.length === foundDepth);
     }
 
 
-    const VERB_OP_JA = {dictionary:'辞書形',negative:'否定形',passive:'受身形',causative:'使役形',polite:'ます形',desiderative:'たい形',stem:'連用形',potential:'可能形',conditional:'条件形',imperative:'命令形',volitional:'意向形',te:'て形',past:'た形','negative-past':'否定過去形','negative-te':'否定て形','negative-conditional':'否定条件形','polite-past':'丁寧過去形','polite-negative':'丁寧否定形','polite-negative-past':'丁寧否定過去形'};
+    const VERB_OP_JA = {'te-request':'依頼（てください）',dictionary:'辞書形',negative:'否定形',passive:'受身形',causative:'使役形',polite:'ます形',desiderative:'たい形',stem:'連用形',potential:'可能形',conditional:'条件形',imperative:'命令形',volitional:'意向形',te:'て形',past:'た形','negative-past':'否定過去形','negative-te':'否定て形','negative-conditional':'否定条件形','polite-past':'丁寧過去形','polite-negative':'丁寧否定形','polite-negative-past':'丁寧否定過去形'};
     function verbOpLabel(name) {return VERB_OP_JA[name] || (name.startsWith('connector-') ? '補助動詞：'+name.slice(10) : name);}
     function verbClassLabel(name) {return name?.startsWith('godan-')?'五段動詞':name==='ichidan'||name==='ichidan-derived'?'一段動詞':name==='suru'?'サ変動詞':name==='kuru'?'カ変動詞':name||'';}
     async function renderVerbUMainBranch(activeNode, siblings, activePath, finalSurface) {
