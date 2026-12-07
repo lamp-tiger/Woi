@@ -2325,6 +2325,19 @@
 .woi-import-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.woi-import-head h3{margin:0}.woi-import-head select{max-width:48%;padding:7px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--text)}
 .woi-import-tools{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:12px;color:#52637d}.woi-tool-buttons{display:flex;gap:6px;flex-wrap:wrap}.woi-tool-buttons button{border:1px solid var(--line);background:white;color:#4d628c;padding:6px 10px;border-radius:7px;cursor:pointer;font-size:12px}.woi-tool-buttons button:hover{background:var(--static-soft)}
 #panel-add textarea,#panel-add input,#panel-add select{border:1px solid var(--line);border-radius:7px;color:var(--text);background:white}#import-area{min-height:130px;resize:vertical;font-size:15px;line-height:1.6}.woi-import-actions{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:8px;margin-top:8px}.woi-import-actions button{min-width:0!important;min-height:42px;font-size:13px;line-height:1.3}.woi-import-actions .btn-text-copy{background:#edf0fa;color:#435785}.woi-import-actions .btn-text-ai-import{color:#553321!important}.woi-import-actions button:disabled{opacity:.5;cursor:wait}.woi-section{border-top:1px solid var(--line);padding:12px 0;margin-top:10px}.woi-section summary{cursor:pointer;font-size:15px;font-weight:650;color:#465979;margin-bottom:8px}.woi-section h3{margin:0 0 8px}.woi-resource-editor input{min-width:0}.woi-small{font-size:12px;color:#56647a;overflow-wrap:anywhere}.woi-settings-tools{margin:8px 0}.woi-vault{padding:12px;background:var(--static-soft);border-radius:9px;margin-top:12px}.woi-vault-head{font-size:13px;font-weight:650}.woi-vault button{background:white}#ai-status{font-size:13px;color:#52637d;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}#ai-status[data-error="true"]{color:#a33a31}.card{box-shadow:0 2px 10px rgba(40,55,85,.055);border:1px solid rgba(149,167,219,.16)}.sentence-text{font-family:"Noto Sans JP","Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif}.sentence-copy-tools{display:flex;justify-content:center;gap:8px;margin-top:12px}.sentence-copy-tools button{border:1px solid var(--line);background:white;color:#52658b;padding:5px 12px;border-radius:7px;cursor:pointer}.sentence-word{color:#98502b}.confirm-box{box-sizing:border-box;max-height:90vh;overflow:auto}.confirm-stats .woi-zero{display:none}.woi-import-actions .btn-text-import-btn{color:#52658b!important} .sentence-auto-toggle.active{color:#98502b} .mobile-next-hint{display:none} @media(max-width:768px){.woi-resource-editor{flex-wrap:wrap}.woi-resource-editor input{width:100%!important;flex:none!important}.woi-resource-editor button{width:100%}.mobile-next-hint{display:block}.woi-import-actions{grid-template-columns:1fr 1fr}.woi-import-actions .btn-text-ai-import{grid-column:1/-1;grid-row:1}.woi-import-head select{max-width:50%}.woi-import-tools{gap:5px}.woi-tool-buttons button{min-height:34px}.sentence-copy-tools button{min-height:34px}.woi-section{padding:10px 0}.confirm-box{padding:18px}}
+/* Keep the existing U map and property colors; branch widths follow content. */
+.verb-tree-dialog .verb-u-viewport{width:100%;max-width:100%;overflow-x:auto}
+.verb-tree-dialog .verb-u-scale{width:max-content;min-width:390px;max-width:none;margin:0 auto}
+.verb-tree-dialog .verb-u-stage{width:390px;height:154px}
+.verb-tree-dialog .verb-path-branch{width:max-content;min-width:390px;max-width:none;padding:6px 8px 12px;box-sizing:border-box}
+.verb-path-sibling-grid{display:grid;grid-template-columns:repeat(var(--branch-count),minmax(0,1fr));gap:10px;align-items:start}
+.verb-path-lane{display:flex;flex-direction:column;align-items:center;min-width:0;gap:0}
+.verb-tree-dialog .verb-path-cell{width:100%;max-width:210px;min-width:82px;white-space:normal;overflow-wrap:anywhere;line-height:1.4;padding:8px 10px}
+.verb-tree-dialog .verb-path-op{color:#4b5364;font-size:10px}
+.verb-tree-dialog .verb-prop-terminal .verb-path-op{color:#fff}
+.verb-tree-dialog .verb-path-cell.path-lit,.verb-tree-dialog .verb-u-category.main.path-lit{outline:2px solid #bd9653;outline-offset:2px;box-shadow:none}
+.verb-tree-note{padding:8px;text-align:center;white-space:normal;max-width:390px;margin:auto;font-size:12px;color:#596174}
+.verb-tree-dialog .verb-u-side-form{max-width:102px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -2722,7 +2735,7 @@ SUPABASE 数据库表结构说明
     <div id="panel-add" class="panel hidden">
         <div class="card">
             <div class="woi-import-head"><h3 class="import-title">📥 新词导入</h3><select id="ai-quick-provider" aria-label="API provider" onchange="quickProviderChange()"></select></div>
-            <div class="woi-import-tools"><span id="ai-config-summary"></span><span class="woi-tool-buttons"><button type="button" onclick="pasteImport()">Paste</button><button type="button" onclick="restoreImport()">Restore</button><button type="button" onclick="clearImport()">Clear</button></span></div>
+            <div class="woi-import-tools"><span id="ai-config-summary"></span><span class="woi-tool-buttons"><button type="button" id="woi-paste-btn" onclick="pasteImport()">Paste</button><button type="button" id="woi-restore-btn" onclick="restoreImport()">Restore</button><button type="button" id="woi-clear-btn" onclick="clearImport()">Clear</button></span></div>
             <textarea id="import-area" style="width:100%; height:100px; padding:10px; box-sizing:border-box; font-family:inherit;" placeholder="粘贴原文或 AI 生成的词条内容..."></textarea>
             <div class="woi-import-actions">
                 <button class="btn-action btn-primary btn-text-copy" onclick="copyPrompt(event)" style="flex:1; min-width:220px;">Copy request</button>
@@ -3331,6 +3344,9 @@ function getImportCountUnit() {
 
     // 更新界面语言
     function updateLanguageUI() {
+        const tools={en:['Paste','Restore','Clear'],ja:['貼り付け','元に戻す','クリア'],pt:['Colar','Restaurar','Limpar'],ko:['붙여넣기','복원','지우기'],es:['Pegar','Restaurar','Borrar']};
+        ['woi-paste-btn','woi-restore-btn','woi-clear-btn'].forEach((id,i)=>{const el=document.getElementById(id);if(el)el.textContent=(tools[currentLang]||tools.en)[i];});
+        updateImportConfigSummary();
         // 更新语言按钮状态
         SUPPORTED_LANGUAGES.forEach(lang => {
             document.getElementById(`btn-${lang}`)?.classList.toggle('active', currentLang === lang);
@@ -3631,9 +3647,14 @@ function getImportCountUnit() {
         const quick = document.getElementById('ai-quick-provider');
         quick.replaceChildren(...Object.entries(AI_PROVIDERS).map(([k,v]) => {const o=document.createElement('option');o.value=k;o.textContent=v.label+(apiConfigStore.providers[k]?.apiKey?' •':'');return o;}));
         quick.value = apiConfig.provider;
-        document.getElementById('ai-config-summary').textContent = (apiConfig.model || 'No model') + (apiConfig.apiKey ? ' · Key saved' : ' · Key missing');
+        updateImportConfigSummary();
     }
 
+    function updateImportConfigSummary(){
+        const el=document.getElementById('ai-config-summary');if(!el)return;
+        const labels={en:['No model','Key saved','Key missing'],ja:['モデル未設定','キー保存済み','キー未設定'],pt:['Sem modelo','Chave salva','Sem chave'],ko:['모델 미설정','키 저장됨','키 없음'],es:['Sin modelo','Clave guardada','Sin clave']};
+        const a=labels[currentLang]||labels.en;el.textContent=(apiConfig.model||a[0])+' · '+a[apiConfig.apiKey?1:2];
+    }
     function handleAIProviderChange() {
         if (apiConfigStore?.providers?.[apiConfig.provider]) {
             apiConfigStore.providers[apiConfig.provider] = getCurrentProviderFormConfig(apiConfig.provider);
@@ -6650,7 +6671,7 @@ async function saveManualStudySession() {
         session.queue = [...news, ...revs, ...rels];
     }
 
-    const VERB_ENGINE_VERSION = 2;
+    const VERB_ENGINE_VERSION = 3;
 
     const verbPathMemoryCache = new Map();
     const verbDictionaryMemoryCache = new Map();
@@ -6672,17 +6693,17 @@ async function saveManualStudySession() {
 
         A: {
             label: 'A',
-            memory: '怎么1'
+            memory: 'どうなる1'
         },
 
         I: {
             label: 'I',
-            memory: '名词化'
+            memory: '名詞化'
         },
 
         U: {
             label: 'U',
-            memory: '0还是1'
+            memory: '0か1'
         },
 
         E: {
@@ -6692,7 +6713,7 @@ async function saveManualStudySession() {
 
         O: {
             label: 'O',
-            memory: '开始0→1'
+            memory: '開始0→1'
         }
     };
 
@@ -7603,11 +7624,9 @@ if (
         return [];
     }
 } 
-        const first =
-        await generateVerbFirstLevel(
-            dictionaryForm,
-            verbClass
-        );
+        const first = await generateVerbFirstLevel(dictionaryForm, verbClass);
+        const direct = first.filter(node => node.surface === surfaceForm);
+        if (direct.length) return direct.map(node => [node]);
 
     const queue = first.map(node => ({
         ...node,
@@ -7642,7 +7661,7 @@ let bestPrefixLength = 0;
 let foundDepth = null;
 
     const MAX_VISITED_STATES = 1500;
-    const MAX_SEARCH_MS = 800;
+    // Deterministic state budget; device speed must not change the chosen path.
     
     const searchStartedAt = performance.now();
     let processedStates = 0;
@@ -7651,8 +7670,7 @@ let foundDepth = null;
         processedStates++;
     
         if (
-            processedStates > MAX_VISITED_STATES ||
-            performance.now() - searchStartedAt > MAX_SEARCH_MS
+            processedStates > MAX_VISITED_STATES
         ) {
             console.warn(
     '[VerbEngine] search aborted:',
@@ -7754,7 +7772,7 @@ let foundDepth = null;
             foundDepth !== null &&
             depth > foundDepth
         ) {
-            break;
+            continue;
         }
 
         const key =
@@ -7794,7 +7812,7 @@ if (
         if (state.surface === surfaceForm) {
             results.push(state.path);
 
-            if (foundDepth === null) {
+            if (foundDepth === null || depth < foundDepth) {
                 foundDepth = depth;
             }
 
@@ -7809,7 +7827,7 @@ if (
          * 当前同层节点只负责检查是否也是答案，
          * 不再生成下一层。
          */
-        if (foundDepth !== null) {
+        if (foundDepth !== null && depth >= foundDepth) {
             continue;
         }
 
@@ -7944,7 +7962,7 @@ if (
     ];
 }
 
-return results;
+return results.filter(path => path.length === foundDepth);
 }
 
     async function getCachedVerbPaths(
@@ -8472,6 +8490,7 @@ return results;
         }
 
         if (
+            node.outputClass === 'connector-verb' || node.functionName === 'dictionary' ||
             node.outputClass === 'ichidan-derived' ||
             node.functionName === 'potential' ||
             node.functionName === 'passive' ||
@@ -8610,127 +8629,28 @@ return results;
     }
 
 
-    async function renderVerbUMainBranch(
-        activeNode,
-        siblings,
-        activePath,
-        finalSurface
-    ) {
-        const activeIndex =
-            Math.max(
-                0,
-                siblings.findIndex(node =>
-                    node.functionName ===
-                        activeNode.functionName &&
-                    node.surface ===
-                        activeNode.surface
-                )
-            );
-
-        const siblingHTML = siblings
-            .map((node, index) => {
-                if (index === activeIndex) {
-                    return '';
-                }
-
-                const distance =
-                    index - activeIndex;
-
-                const left =
-                    195 + distance * 88;
-
-                return `
-                    <div
-                        class="
-                            verb-path-cell
-                            ${getVerbPropertyClass(node)}
-                        "
-                        style="
-                            position:absolute;
-                            left:${left}px;
-                            top:0;
-                            transform:translateX(-50%);
-                        "
-                    >
-                        ${escapeHtml(node.surface)}
-
-                        <span class="verb-path-op">
-                            ${escapeHtml(node.functionName)}
-                        </span>
-                    </div>
-                `;
-            })
-            .join('');
-
-        const pathParts = [];
-
-        pathParts.push(`
-            <div
-                class="
-                    verb-path-cell
-                    path-lit
-                    ${getVerbPropertyClass(activeNode)}
-                "
-            >
-                ${escapeHtml(activeNode.surface)}
-
-                <span class="verb-path-op">
-                    ${escapeHtml(activeNode.functionName)}
-                </span>
-            </div>
-        `);
-
-        for (
-            let index = 1;
-            index < activePath.length;
-            index++
-        ) {
-            const node = activePath[index];
-
-            pathParts.push(`
-                <div class="verb-path-line"></div>
-
-                <div
-                    class="
-                        verb-path-cell
-                        path-lit
-                        ${getVerbPropertyClass(node)}
-                    "
-                >
-                    ${escapeHtml(
-                        getConnectorDisplaySurface(node)
-                    )}
-
-                    <span class="verb-path-op">
-                        ${escapeHtml(node.functionName)}
-                    </span>
-                </div>
-            `);
-        }
-
-        return `
-            <div class="verb-path-branch">
-                ${siblingHTML}
-                <div class="verb-path-chain">
-                    ${pathParts.join('')}
-                </div>
-            </div>
-        `;
+    const VERB_OP_JA = {dictionary:'辞書形',negative:'否定形',passive:'受身形',causative:'使役形',polite:'ます形',desiderative:'たい形',stem:'連用形',potential:'可能形',conditional:'条件形',imperative:'命令形',volitional:'意向形',te:'て形',past:'た形','negative-past':'否定過去形','negative-te':'否定て形','negative-conditional':'否定条件形','polite-past':'丁寧過去形','polite-negative':'丁寧否定形','polite-negative-past':'丁寧否定過去形'};
+    function verbOpLabel(name) {return VERB_OP_JA[name] || (name.startsWith('connector-') ? '補助動詞：'+name.slice(10) : name);}
+    function verbClassLabel(name) {return name?.startsWith('godan-')?'五段動詞':name==='ichidan'||name==='ichidan-derived'?'一段動詞':name==='suru'?'サ変動詞':name==='kuru'?'カ変動詞':name||'';}
+    async function renderVerbUMainBranch(activeNode, siblings, activePath, finalSurface) {
+        const cell = (node, lit) => '<div class="verb-path-cell '+getVerbPropertyClass(node)+(lit?' path-lit':'')+'">'+escapeHtml(node.surface)+'<span class="verb-path-op">'+escapeHtml(verbOpLabel(node.functionName))+'</span></div>';
+        const ordered = siblings.slice();
+        let activeIndex = ordered.findIndex(node=>node.functionName===activeNode.functionName && node.surface===activeNode.surface);
+        if(activeIndex<0){ordered.push(activeNode);activeIndex=ordered.length-1;}
+        const children = activePath.slice(1).map(node=>'<div class="verb-path-line"></div>'+cell(node,true)).join('');
+        return '<div class="verb-path-branch"><div class="verb-path-sibling-grid" style="--branch-count:'+ordered.length+'">'+ordered.map((node,index)=>'<div class="verb-path-lane">'+cell(node,index===activeIndex)+(index===activeIndex?children:'')+'</div>').join('')+'</div></div>';
     }
-
-
     async function renderVerbTree(dictionaryForm, surfaceForm, entry, paths) {
         const firstLevel = await generateVerbFirstLevel(
             dictionaryForm,
             entry.verb_class
         );
 
-        const activePaths = Array.isArray(paths) ? paths : [];
+        const activePaths = Array.isArray(paths) ? paths.filter(p=>Array.isArray(p)&&p.length) : [];
         const finalSurface = surfaceForm;
 
-        let activePath = activePaths.find(
-            path => Array.isArray(path) && path.length
-        ) || [];
+        let activePath = activePaths.find(path=>path[path.length-1].surface===finalSurface) || [];
+        const partialPath = activePaths.find(path=>finalSurface.startsWith(path[path.length-1].surface));
 
         if (!activePath.length) {
             const directNode = firstLevel.find(
@@ -8796,7 +8716,7 @@ return results;
                     <div class="
                         verb-u-category
                         ${slotClasses[index]}
-                        ${index === 0 ? 'path-lit' : ''}
+                        ${index === 0 && activeFirst ? 'path-lit' : ''}
                     ">
                         ${escapeHtml(meta.label)}
 
@@ -8862,7 +8782,7 @@ return results;
                             </div>
 
                             <div class="verb-u-root-class">
-                                ${escapeHtml(entry.verb_class || '')}
+                                ${escapeHtml(verbClassLabel(entry.verb_class))}
                             </div>
                         </div>
 
@@ -8873,38 +8793,41 @@ return results;
                     </div>
 
                     ${activeBranchHTML}
-
+                    ${activeFirst ? '' : '<div class="verb-tree-note">'+escapeHtml(partialPath ? '完全一致する活用は未確認：'+partialPath[partialPath.length-1].surface+' ／ 対象：'+finalSurface : '活用経路を特定できません：'+finalSurface)+'</div>'}
+                    ${activePaths.filter(p=>p[p.length-1].surface===finalSurface).length>1 ? '<div class="verb-tree-note">同形の活用：'+escapeHtml(activePaths.filter(p=>p[p.length-1].surface===finalSurface).map(p=>p.map(n=>verbOpLabel(n.functionName)).join(' → ')).join(' ／ '))+'</div>':''}
                 </div>
             </div>
 
             <div class="verb-tree-legend">
                 <span class="verb-prop-connective">
-                    接续
+                    接続
                 </span>
 
                 <span class="verb-prop-verb">
-                    动词
+                    動詞
                 </span>
 
                 <span class="verb-prop-adjective">
-                    形容词
+                    形容詞
                 </span>
 
                 <span class="verb-prop-noun">
-                    名词
+                    名詞
                 </span>
 
                 <span class="verb-prop-terminal">
-                    终点
+                    終点
                 </span>
             </div>
         `;
     }
 
+    let verbTreeRequestId=0;
     async function openVerbTree(
         dictionaryForm,
         surfaceForm
     ) {
+        const requestId=++verbTreeRequestId;
         try {
             const overlay =
                 document.getElementById(
@@ -8919,7 +8842,7 @@ return results;
 
             document.getElementById(
                 'verb-tree-content'
-            ).innerHTML = 'Loading...';
+            ).textContent = '読み込み中…';
 
             const entry =
                 await getVerbDictionaryEntry(
@@ -8928,7 +8851,7 @@ return results;
 
             if (!entry) {
                 throw new Error(
-                    `verb_dictionary 未登记 ${dictionaryForm}`
+                    `辞書に未登録の動詞：${dictionaryForm}`
                 );
             }
 
@@ -8949,10 +8872,11 @@ return results;
                 paths
             );
 
-            document.getElementById('verb-tree-content').innerHTML =
-                treeHTML;
+            if(requestId!==verbTreeRequestId)return;
+            document.getElementById('verb-tree-content').innerHTML = treeHTML;
 
         } catch (e) {
+            if(requestId!==verbTreeRequestId)return;
             console.error(e);
 
             document.getElementById(
@@ -8966,6 +8890,7 @@ return results;
 
 
     function closeVerbTree() {
+        ++verbTreeRequestId;
         document
             .getElementById('verb-tree-overlay')
             .classList.add('hidden');
@@ -9320,7 +9245,8 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         // Accept structured JSON if the model returns it instead of the requested text.
         // Never invent or substitute missing fields; normal import validation still applies.
         if (!parsedWords.some(validImportWord)) {
-            const jsonText = cleanedText.replace(/^```(?:json)?[ \t]*\n/i, '').replace(/\n```[ \t]*$/, '').trim();
+            const fenced = cleanedText.match(/```(?:json)?\s*([\[{][\s\S]*?)```/i);
+            const jsonText = (fenced ? fenced[1] : cleanedText.replace(/^```(?:json)?[ \t]*\n/i, '').replace(/\n```[ \t]*$/, '')).trim();
             if (/^[\[{]/.test(jsonText)) {
                 try {
                     const data = JSON.parse(jsonText);
@@ -9337,7 +9263,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
                             origCN: pick(item, ['origCN', 'orig_cn', 'original_translation', 'original_trans', '原句翻译', '原文翻译', '原文訳']),
                             genCN: pick(item, ['genCN', 'gen_cn', 'example_translation', 'example_trans', '例句翻译', '例文翻译', '例文訳'])
                         })).filter(item => item.word);
-                        if (jsonWords.length) return attachVerbsToImportedWords(jsonWords, extracted.verbs);
+                        if (jsonWords.length) return attachVerbsToImportedWords(jsonWords, [...extracted.verbs, ...(Array.isArray(data?.verbs)?data.verbs:[])]);
                     }
                 } catch (e) { /* Keep the original response available for manual correction. */ }
             }
@@ -10447,7 +10373,7 @@ const item = sentenceSession.items[sentenceSession.index];
     function setupAIControls(){['ai-api-url','ai-api-key','ai-model','ai-protocol','ai-reasoning'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{captureAIConfig();renderApiConfigForm();}));}
     function clearApiConfig(){if(!confirm('Clear the selected API configuration on this browser?'))return;const k=apiConfig.provider;apiConfigStore.providers[k]=normalizeProviderConfig(k);apiConfig=apiConfigStore.providers[k];persistAIConfig();renderApiConfigForm();setAIStatus('Selected local API cleared.');}
     function toggleKeyVisibility(){const el=document.getElementById('ai-api-key');el.type=el.type==='password'?'text':'password';}
-    function showAIUsage(){const u=lastAIUsage||{};document.getElementById('ai-usage').textContent=Object.values(u).some(v=>v!=null)?`Tokens · Input ${u.input??'—'} · Output ${u.output??'—'} · Thinking ${u.thinking??'—'} · Total ${u.total??'—'}`:'';}
+    function showAIUsage(){const u=lastAIUsage||{};const a=currentLang==='ja'?['トークン','入力','出力','推論','合計']:['Tokens','Input','Output','Thinking','Total'];document.getElementById('ai-usage').textContent=Object.values(u).some(v=>v!=null)?`${a[0]} · ${a[1]} ${u.input??'—'} · ${a[2]} ${u.output??'—'} · ${a[3]} ${u.thinking??'—'} · ${a[4]} ${u.total??'—'}`:'';}
     function validConfig(c){if(!c.apiKey||!c.model||!c.baseUrl)throw new Error('API key, model and base URL are required.');const u=new URL(c.baseUrl);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))throw new Error('Use an HTTPS API endpoint.');if(u.username||u.password||u.search||u.hash)throw new Error('Base URL must not contain credentials, query or fragment.');}
     function aiFailure(e,c){return (e.name==='AbortError'?'Request timed out; retry manually.':e instanceof TypeError?'Network / CORS error. Check connection and endpoint.':String(e.message||e)).split(c?.apiKey||'\u0000').join('[key hidden]');}
     async function testAIConfig(){if(aiBusy)return;captureAIConfig();const c={...apiConfig};aiBusy=true;try{validConfig(c);setAIStatus('Testing '+c.model+'…');const out=await callAI('Reply with OK only.',c,128);showAIUsage();setAIStatus('Connection OK · '+c.model+' · '+out.slice(0,60));}catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;}}
@@ -10464,12 +10390,12 @@ const item = sentenceSession.items[sentenceSession.index];
         if(!text||!prompt){setAIStatus('Text or prompt is empty.',true);return;}
         try{validConfig(c);}catch(e){document.getElementById('ai-settings').open=true;setAIStatus(e.message,true);return;}
         rememberImport(text);aiBusy=true;btn.disabled=true;area.readOnly=true;const before=btn.textContent;btn.textContent='…';
-        try{const request=buildAIImportPrompt(prompt,text,lang);const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
+        try{const request=buildAIImportPrompt(prompt,text,lang)+'\n\nFor this API request only, override the output layout above: return a JSON object, no Markdown, with an items array. Each item must have five nonempty strings: word, origJP, genJP, origCN, genCN. Use the requested language and Chinese translations. '+(lang==='ja'?'For Japanese, also include a top-level verbs array of objects with surface_form, dictionary_form, reading, source (orig or gen). ':'')+'Do not output explanations.';const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
             if(aiCache?.key===cacheKey){content=aiCache.content;lastAIUsage=aiCache.usage;setAIStatus('Using previous result; no API request.');}
             else{setAIStatus(c.model+' · Processing…');content=await callAI(request,c);aiCache={key:cacheKey,content,usage:lastAIUsage};}
             showAIUsage();if(currentLang!==lang)throw new Error('Language changed. Please try again.');
             const items=parseAIImportWords(content);const cap=getPromptLimit(prompt);if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,cap);
-            if(!pendingImportWords.length&&!items.some(validImportWord)){area.value=content;setAIStatus('No valid items parsed. AI response retained for manual correction; Restore retrieves original.',true);}
+            if(!pendingImportWords.length&&!items.some(validImportWord)){area.value=content;const missing=items.length?' ('+items.length+' incomplete)':'';setAIStatus(currentLang==='ja'?'有効な単語を読み取れませんでした。AIの出力を入力欄に保持しています。「元に戻す」で原文を復元できます。'+(items.length?' 不完全な項目：'+items.length:''):'No complete items parsed'+missing+'. AI response retained; Restore retrieves original.',true);}
         }catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;btn.disabled=false;area.readOnly=false;btn.textContent=before;}
     }
     // Optional encrypted account backup; no raw API keys are sent to Supabase.
