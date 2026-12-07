@@ -6996,17 +6996,40 @@ async function saveManualStudySession() {
         return data || [];
     }
 
+    // Versioned, static morphology catalog. A/I/U/E/O are memory labels only;
+    // rules operate on verb class + explicit ending changes.
+    const JP_MORPH_RULES = Object.freeze({
+        version: '1.0.0',
+        source: 'Traditional Japanese conjugation paradigms; checked against standard modern Japanese forms.',
+        rules: Object.freeze({
+            dictionary: { attaches: 'lexical base', output: 'verb', meaning: 'lexical predicate', example: '書く' },
+            te: { attaches: 'godan ending / ichidan stem', output: 'te-form', meaning: 'linking, request, or auxiliary attachment', example: '書いて / 食べて' },
+            negative: { attaches: 'godan a-row / ichidan stem + ない', output: 'i-adjective-like negative', meaning: 'negation', example: '書かない / 食べない' },
+            past: { attaches: 'verb te/tara allomorph', output: 'past', meaning: 'completed or past event', example: '書いた / 食べた' },
+            polite: { attaches: 'continuative stem + ます', output: 'polite verb', meaning: 'polite register', example: '書きます / 食べます' },
+            potential: { attaches: 'godan e-row + る / ichidan stem + られる', output: 'ichidan verb', meaning: 'ability or possibility', example: '書ける / 食べられる' },
+            passive: { attaches: 'godan a-row + れる / ichidan stem + られる', output: 'ichidan verb', meaning: 'passive or affected subject', example: '書かれる / 食べられる' },
+            causative: { attaches: 'godan a-row + せる / ichidan stem + させる', output: 'ichidan verb', meaning: 'cause or permit', example: '書かせる / 食べさせる' },
+            negativePast: { attaches: 'negative + かった', output: 'past negative', meaning: 'negated past', example: '書かなかった' },
+            teRequest: { attaches: 'te-form + ください', output: 'request clause', meaning: 'polite request', example: '連絡してください' },
+            teAuxiliary: { attaches: 'te-form + auxiliary verb', output: 'compound predicate', meaning: 'aspect, benefit, or other auxiliary meaning', example: '書いていただく' }
+        })
+    });
+
     function makeVerbNode(
         functionName,
         surface,
         outputClass = null
     ) {
+        const catalog = JP_MORPH_RULES.rules[functionName] || null;
         return {
             functionName,
             memoryCategory:
                 VERB_FUNCTION_MEMORY[functionName] || null,
             surface,
-            outputClass
+            outputClass,
+            ruleVersion: JP_MORPH_RULES.version,
+            rule: catalog
         };
     }
 
