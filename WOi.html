@@ -3722,7 +3722,7 @@ function getImportCountUnit() {
         return prompt.replace(/"context"\s*:\s*"完整原句"/g,'"source": "orig"').replace(/context\s*=\s*完整原句/g,'source = orig（原句）或 gen（例句）');
     }
     function buildAIImportPrompt(userPrompt,userText,lang=currentLang) {
-        return fixJapanesePrompt(userPrompt,lang)+'\n\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+userText;
+        return fixJapanesePrompt(userPrompt,lang)+'\n\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。每条词汇必须单独用①、②等编号开头，随后四行分别为 Original:、Example:、Original Trans:、Example Trans:（日语也可使用原文：、例文：、原文訳：、例文訳：）。每个字段必须非空；不要使用表格，词条不要使用JSON。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+userText;
     }
     function buildRequestBody(provider,config,prompt,limit=6000) {
         const body=config.protocol==='chat'?{model:config.model,messages:[{role:'user',content:prompt}]}:{model:config.model,input:prompt};
@@ -9257,6 +9257,7 @@ function stripJapaneseFurigana(text) {
 
 function attachVerbsToImportedWords(parsedWords, verbs) {
     const normalized = verbs
+        .filter(v => v && typeof v === 'object' && !Array.isArray(v))
         .map(normalizeImportedVerb)
         .filter(v =>
             v.surface_form &&
@@ -9284,96 +9285,64 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     function woiUUID(){if(crypto.randomUUID)return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');}
     function parseAIImportWords(text) {
-        const extracted = extractWoiVerbJSON(text || '');
-
-        const cleanedText = extracted.cleanText.replace(/\*+/g, '').replace(/^\s*```[^\n]*$/gm,'').replace(/^\s*(?:[-•]\s*)?(\d{1,2})[.)、．]\s+/gm,(_,n)=>String.fromCodePoint(0x2460+Math.min(19,Math.max(0,+n-1)))+' ').replace(/^\s+(?=[①-⑳㉑-㉟㊱-㊵])/gm,'');
-
-        const blocks = cleanedText.split(
-            /\n(?=[①-⑳㉑-㉟㊱-㊵])/
-        );
-
+        const extracted = extractWoiVerbJSON(String(text || '').replace(/\r\n?/g, '\n'));
+        const cleanedText = extracted.cleanText.replace(/[\u200B\uFEFF]/g, '').trim();
         const parsedWords = [];
-
-        for (const block of blocks) {
-            const lines = block
-                .split('\n')
-                .map(l => l.trim().replace(/^[-•]\s*/, '').replace(/^(原[句文]|例[句文]|原[句文]翻[译訳]|例[句文]翻[译訳]|原文訳|例文訳)\s*[:：]\s*/,'$1：').replace(/^(Original Trans|Example Trans|Original|Example)\s*[:：]\s*/i,(_,k)=>({original:'Original',example:'Example','original trans':'Original Trans','example trans':'Example Trans'})[k.toLowerCase()]+':'));
-
-            let w = {
-                id: woiUUID(),
-                status: 'new',
-                deleted: false,
-                count: 0,
-                nextTime: Date.now(),
-                verbData: []
-            };
-
-            lines.forEach(l => {
-                if (l.match(/^[①-⑳㉑-㉟㊱-㊵]/)) {
-                    const m = l.match(
-                        /^[①-⑳㉑-㉟㊱-㊵]\s*(.+)$/
-                    );
-
-                    if (m) {
-                        w.word = m[1].trim();
+        const newWord = word => ({id: woiUUID(), status: 'new', deleted: false, count: 0, nextTime: Date.now(), verbData: [], word});
+        const fields = [
+            ['origCN', /^(?:原[句文]\s*(?:的|の)?\s*(?:中文翻[译譯訳]|翻[译譯訳]|译文|譯文|訳|中文)|original(?:\s+sentence)?\s*(?:trans(?:lation)?\.?|chinese|cn))$/i],
+            ['genCN', /^(?:例[句文]\s*(?:的|の)?\s*(?:中文翻[译譯訳]|翻[译譯訳]|译文|譯文|訳|中文)|example(?:\s+sentence)?\s*(?:trans(?:lation)?\.?|chinese|cn))$/i],
+            ['origJP', /^(?:原[句文]|original(?:\s+sentence)?)$/i],
+            ['genJP', /^(?:例[句文]|example(?:\s+sentence)?)$/i]
+        ];
+        let current = null;
+        const flush = () => {if(current && current.word) parsedWords.push(current); current = null;};
+        for (const raw of cleanedText.split('\n')) {
+            const line = raw.trim().replace(/^\s*(?:#{1,6}\s+|>\s*)/, '').replace(/^[-+•・]\s*/, '').replace(/\*\*|__|`/g, '').trim();
+            if (!line || /^~~~|^```/.test(line)) continue;
+            const numbered = line.match(/^(?:[①-⑳㉑-㉟㊱-㊵]|[0-9０-９]{1,2}[.)、．：:]|[（(][0-9０-９]{1,2}[）)])\s*(.+)$/);
+            if (numbered) {
+                flush();
+                current = newWord(numbered[1].replace(/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)\s*[:：]\s*/i, '').trim());
+                continue;
+            }
+            const pair = line.match(/^([^:：]{1,80})\s*[:：]\s*(.*)$/);
+            if (!pair) continue;
+            const label = pair[1].trim(), value = pair[2].trim();
+            if (/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)$/i.test(label)) {
+                flush(); current = newWord(value); continue;
+            }
+            if (!current) continue;
+            const field = fields.find(([, pattern]) => pattern.test(label));
+            if (field) current[field[0]] = value;
+        }
+        flush();
+        // Accept structured JSON if the model returns it instead of the requested text.
+        // Never invent or substitute missing fields; normal import validation still applies.
+        if (!parsedWords.some(validImportWord)) {
+            const jsonText = cleanedText.replace(/^```(?:json)?[ \t]*\n/i, '').replace(/\n```[ \t]*$/, '').trim();
+            if (/^[\[{]/.test(jsonText)) {
+                try {
+                    const data = JSON.parse(jsonText);
+                    const list = Array.isArray(data) ? data : data && (data.items || data.words || data.vocabulary);
+                    if (Array.isArray(list)) {
+                        const pick = (item, keys) => {
+                            const key = keys.find(k => typeof item[k] === 'string' && item[k].trim());
+                            return key ? item[key].trim() : '';
+                        };
+                        const jsonWords = list.filter(item => item && typeof item === 'object' && !Array.isArray(item)).map(item => ({
+                            ...newWord(pick(item, ['word', 'term', '单词', '単語'])),
+                            origJP: pick(item, ['origJP', 'orig_jp', 'original', 'original_sentence', '原句', '原文']),
+                            genJP: pick(item, ['genJP', 'gen_jp', 'example', 'example_sentence', '例句', '例文']),
+                            origCN: pick(item, ['origCN', 'orig_cn', 'original_translation', 'original_trans', '原句翻译', '原文翻译', '原文訳']),
+                            genCN: pick(item, ['genCN', 'gen_cn', 'example_translation', 'example_trans', '例句翻译', '例文翻译', '例文訳'])
+                        })).filter(item => item.word);
+                        if (jsonWords.length) return attachVerbsToImportedWords(jsonWords, extracted.verbs);
                     }
-                }
-
-                if (
-                    l.startsWith('原句：') ||
-                    l.startsWith('原文：') ||
-                    l.startsWith('Original:')
-                ) {
-                    w.origJP = l
-                        .replace(/^(原[句文]：|Original:)/, '')
-                        .trim();
-                }
-
-                if (
-                    l.startsWith('例句：') || l.startsWith('例文：') ||
-                    l.startsWith('Example:')
-                ) {
-                    w.genJP = l
-                        .replace(/^(例[句文]：|Example:)/, '')
-                        .trim();
-                }
-
-                if (
-                    l.startsWith('原句翻译：') || l.startsWith('原文翻译：') || l.startsWith('原句翻訳：') || l.startsWith('原文翻訳：') ||
-                    l.startsWith('原文訳：') ||
-                    l.startsWith('Original Trans:')
-                ) {
-                    w.origCN = l
-                        .replace(
-                            /^(原[句文]翻[译訳]：|原文訳：|Original Trans:)/,
-                            ''
-                        )
-                        .trim();
-                }
-
-                if (
-                    l.startsWith('例句翻译：') || l.startsWith('例文翻译：') || l.startsWith('例句翻訳：') || l.startsWith('例文翻訳：') ||
-                    l.startsWith('例文訳：') ||
-                    l.startsWith('Example Trans:')
-                ) {
-                    w.genCN = l
-                        .replace(
-                            /^(例[句文]翻[译訳]：|例文訳：|Example Trans:)/,
-                            ''
-                        )
-                        .trim();
-                }
-            });
-
-            if (w.word) {
-                parsedWords.push(w);
+                } catch (e) { /* Keep the original response available for manual correction. */ }
             }
         }
-
-        return attachVerbsToImportedWords(
-            parsedWords,
-            extracted.verbs
-        );
+        return attachVerbsToImportedWords(parsedWords, extracted.verbs);
     }
 
     let pendingImportLang=null, importWriting=false, aiBusy=false, aiCache=null;
