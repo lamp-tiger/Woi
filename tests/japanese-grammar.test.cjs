@@ -41,7 +41,12 @@ const examples = [
     ['ある','なかった','godan-ru',['negative','negative-past']],
     ['いい','よかった','i-adjective',['adjective-past']],
     ['高い','高くなかった','i-adjective',['adjective-negative','negative-past']],
-    ['書く','書かなきゃ','godan-ku',['negative','short-obligation']]
+    ['書く','書かなきゃ','godan-ku',['negative','short-obligation']],
+    ['抑える','抑えとく','ichidan',['te','short-oku-te']],
+    ['抑える','抑えとかないといけませんね','ichidan',
+        ['te','short-oku-te','negative','negative-to-condition','to-obligation-いけません','obligation-ne']],
+    ['読む','読んどかないといけない','godan-mu',
+        ['te','short-oku-de','negative','negative-to-condition','to-obligation-いけない']]
 ];
 
 for (const [lemma, surface, lexicalClass, steps] of examples) {
@@ -63,7 +68,8 @@ for (const [lemma,surface,lexicalClass] of [
     ['書く','書いたです','godan-ku'],
     ['書く','書くたい','godan-ku'],
     ['泳ぐ','泳いて','godan-gu'],
-    ['連絡する','してください','suru']
+    ['連絡する','してください','suru'],
+    ['抑える','抑えるといけませんね','ichidan']
 ]) {
     test('unknown: ' + surface, () => {
         assert.deepEqual(grammar.analyze(lemma,surface,lexicalClass),{status:'unknown',paths:[]});
@@ -117,4 +123,20 @@ test('the actual U-tree renderer lights only complete matches', () => {
     assert.doesNotMatch(render('書きたかった余り', paths), /path-lit/);
     assert.doesNotMatch(render('書き', []), /path-lit/);
     assert.match(render('書き', []), /活用経路を特定できません/);
+});
+
+test('page uses verified fallback on exact dictionary miss and gives cloud entries priority', async () => {
+    const html = readFileSync(resolve(__dirname,'../WOi.html'),'utf8');
+    const start = html.indexOf('    const VERB_ENGINE_VERSION');
+    const end = html.indexOf('    let verbTreeRequestId',start);
+    assert.ok(start >= 0 && end > start);
+    const cloud = {dictionary_form:'押さえる',verb_class:'ichidan',reading:'おさえる',id:'test'};
+    const sb = {from:()=>({select:()=>({eq:(_,lemma)=>({
+        maybeSingle:async()=>({data:lemma===cloud.dictionary_form ? cloud : null})
+    })})})};
+    const context = {japaneseGrammar:grammar,sb};
+    runInNewContext(html.slice(start,end),context);
+    assert.equal(await context.getVerbDictionaryEntry('押さえる'),cloud);
+    assert.equal((await context.getVerbDictionaryEntry('抑える')).verb_class,'ichidan');
+    assert.equal(await context.getVerbDictionaryEntry('走る'),null);
 });

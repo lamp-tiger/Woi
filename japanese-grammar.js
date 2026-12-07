@@ -6,7 +6,7 @@
 })(globalThis, () => {
     'use strict';
 
-    const version = 5; // Also the namespace for persisted paths.
+    const version = 6; // Also the namespace for persisted paths.
     const sources = Object.freeze({
         plain: 'https://www.coelang.tufs.ac.jp/modules/ja/gmod/courses/c01/lesson11/step1/explanation/038.html',
         te: 'https://www.coelang.tufs.ac.jp/mt/ja/gmod/contents/explanation/043.html',
@@ -22,6 +22,18 @@
         negativeDeference: 'https://www.coelang.tufs.ac.jp/common/pdf/research_paper14/195.pdf#page=67',
         deference: 'https://marugoto.jpf.go.jp/assets/docs/teacher/resource/intermediate2/intermediate2_teaching_topic.pdf#page=97'
     });
+
+    // Verified spellings used only after an exact cloud dictionary miss.
+    const localLexemes = new Map(['押さえる','抑える','おさえる'].map(lemma => [
+        lemma, Object.freeze({
+            dictionary_form:lemma, reading:'おさえる', verb_class:'ichidan',
+            source:'https://kotobank.jp/word/%E6%8A%BC%E3%81%88%E3%82%8B-452098'
+        })
+    ]));
+
+    function lookupLocalLexeme(lemma) {
+        return localLexemes.get(lemma) || null;
+    }
 
     // I, A, E and O labels are not input states. These rows encode actual allomorphs.
     const godan = {
@@ -82,6 +94,7 @@
 
     const color = {
         te:'connective', 'negative-link':'connective', 'adjective-link':'connective',
+        'negative-to-condition':'connective',
         verb:'verb', adjective:'adjective', negative:'adjective', polite:'noun', stem:'noun'
     };
     const rules = [];
@@ -168,6 +181,14 @@
     suffix('wish-for-action','te','adjective','syntax','希望（てほしい）','希望对方或他人做某事','request','書いてほしい','書きほしい','','ほしい');
     suffix('obligation','negative','terminal','syntax','義務（なければならない）','必须做某事','request','書かなければならない','書くなければならない','ない','なければならない');
     suffix('short-obligation','negative','terminal','colloquial','義務（なきゃ）','省略后半句的口语义务表达','speech','書かなきゃ','書くなきゃ','ない','なきゃ');
+    suffix('negative-to-condition','negative','negative-to-condition','connection','否定条件（ないと）',
+        '如果不做某事','condition','書かないと','書くないと','','と');
+    for (const ending of ['いけない','いけません']) {
+        suffix('to-obligation-'+ending,'negative-to-condition','obligation-end','syntax','義務（ないと'+ending+'）',
+            '不做就不行，表示必须做','request','書かないと'+ending,'書くと'+ending,'',ending);
+    }
+    suffix('obligation-ne','obligation-end','terminal','syntax','終助詞（ね）',
+        '向听者确认或寻求共识','request','書かないといけませんね','書かないねといけません','','ね');
     for (const input of ['verb','negative','past','adjective']) {
         suffix('supposition-'+input,input,'question-base','syntax','推量・丁寧（でしょう）','礼貌推量，或缓和提问','deference',
             {verb:'書く',negative:'書かない',past:'書いた',adjective:'書きたい'}[input]+'でしょう','書きましてでしょう','','でしょう');
@@ -330,5 +351,5 @@
         return {status:paths.length > 1 ? 'ambiguous' : paths.length ? 'matched' : 'unknown', paths};
     }
 
-    return Object.freeze({version,sources,rules:Object.freeze(rules),preview,analyze});
+    return Object.freeze({version,sources,rules:Object.freeze(rules),preview,analyze,lookupLocalLexeme});
 });

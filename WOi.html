@@ -6762,14 +6762,15 @@ async function saveManualStudySession() {
             throw error;
         }
 
-        if (data) {
+        const entry = data || japaneseGrammar.lookupLocalLexeme(dictionaryForm);
+        if (entry) {
             verbDictionaryMemoryCache.set(
                 dictionaryForm,
-                data
+                entry
             );
         }
 
-        return data;
+        return entry;
     }
 
 
@@ -7154,6 +7155,7 @@ async function saveManualStudySession() {
         dictionaryForm,
         surfaceForm
     ) {
+        surfaceForm = surfaceForm.replace(/[。！？!?]+$/u, '');
         const requestId=++verbTreeRequestId;
         try {
             const overlay =
