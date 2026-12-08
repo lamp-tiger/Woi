@@ -3381,7 +3381,7 @@ function getImportCountUnit() {
     // 切换语言
     async function switchLang(lang) {
 
-    if (lang === currentLang) return;
+    if (lang === currentLang || learningAdvanceBusy) return;
     if (aiBusy || importWriting || document.getElementById('import-confirm-modal')?.classList.contains('show')) { setAIStatus('Finish or cancel the current import first.'); return; }
 
     if (activeStudySession) {
@@ -4127,6 +4127,7 @@ Example Trans: 我想和你谈谈这个问题。`
     let favLinks = [];
     let customPrompt = '';
     let session = { queue: [], currentIndex: 0, phase: 'PREVIEW', lastInput: '' };
+    let learningAdvanceBusy=false;
     let pendingMobileDelete = null;
     let sentenceSession = { items: [], index: 0, revealed: false, limit: null, viewed: 0 };
     function readWoiPreference(k){try{return localStorage.getItem(k);}catch(e){return null;}}
@@ -4219,35 +4220,40 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleNext() {
-        await commitPendingDeleteBeforeAction();
-
-        if (!ensureLearningWord()) {renderQuiz();return;}
-
-        // 新增：移动端跳过输入赋值（因为没有输入框）
-        const isMobile = window.innerWidth <= 768;
-        if (!isMobile) { // 仅PC端处理输入值
-            if (session.phase === 'GEN_PROMPT' || session.phase === 'ORIG_PROMPT') {
-                const input = document.getElementById('q-input');
-                session.lastInput = input ? input.value : '';
+        if(learningAdvanceBusy)return;
+        learningAdvanceBusy=true;
+        try {
+            await commitPendingDeleteBeforeAction();
+    
+            if (!ensureLearningWord()) {renderQuiz();return;}
+    
+            // 新增：移动端跳过输入赋值（因为没有输入框）
+            const isMobile = window.innerWidth <= 768;
+            if (!isMobile) { // 仅PC端处理输入值
+                if (session.phase === 'GEN_PROMPT' || session.phase === 'ORIG_PROMPT') {
+                    const input = document.getElementById('q-input');
+                    session.lastInput = input ? input.value : '';
+                }
             }
-        }
-
-        // 保留原有的阶段切换逻辑（完全不变）
-        const p = session.phase;
-        if(p==='PREVIEW') session.phase='GEN_PROMPT';
-        else if(p==='GEN_PROMPT') session.phase='GEN_VERIFY';
-        else if(p==='GEN_VERIFY') session.phase='ORIG_PROMPT';
-        else if(p==='ORIG_PROMPT') session.phase='ORIG_VERIFY';
-        else { 
-            await finishWord(); 
-            session.currentIndex++; 
-            session.phase='PREVIEW'; 
-            session.lastInput = ''; 
-        }
-        renderQuiz();
+    
+            // 保留原有的阶段切换逻辑（完全不变）
+            const p = session.phase;
+            if(p==='PREVIEW') session.phase='GEN_PROMPT';
+            else if(p==='GEN_PROMPT') session.phase='GEN_VERIFY';
+            else if(p==='GEN_VERIFY') session.phase='ORIG_PROMPT';
+            else if(p==='ORIG_PROMPT') session.phase='ORIG_VERIFY';
+            else { 
+                await finishWord(); 
+                session.currentIndex++; 
+                session.phase='PREVIEW'; 
+                session.lastInput = ''; 
+            }
+            renderQuiz();
+        } finally {learningAdvanceBusy=false;}
     }
 
     async function handleRetry() {
+        if(learningAdvanceBusy)return;
         if (pendingMobileDelete) {
             undoPendingMobileDelete();
             return;
@@ -4271,6 +4277,7 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleDelete() {
+        if(learningAdvanceBusy)return;
         await commitPendingDeleteBeforeAction();
 
         const w = session.queue[session.currentIndex];
@@ -4285,6 +4292,7 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleMobileDelete() {
+        if(learningAdvanceBusy)return;
         if (pendingMobileDelete) {
             await commitPendingMobileDelete();
         }
@@ -6919,15 +6927,32 @@ async function saveManualStudySession() {
         const n=Number(w.count??w.review_count);
         return 1+Math.max(0,Number.isFinite(n)?Math.floor(n):0);
     }
-    function buildLearningQueue(list){
-        return shuffleArray(list.filter(w=>!w.deleted)).sort((a,b)=>completedStudyCount(a)-completedStudyCount(b));
+    function buildLearningQueue(list,previousId=null){
+        const groups=new Map();
+        let min=Infinity;
+        for(const w of list){
+            if(w.deleted)continue;
+            const count=completedStudyCount(w);
+            if(!groups.has(count))groups.set(count,[]);
+            groups.get(count).push(w);min=Math.min(min,count);
+        }
+        const queue=shuffleArray(groups.get(min)||[]);
+        if(queue.length>1&&previousId!=null&&queue[0].id===previousId){
+            const j=queue.findIndex(w=>w.id!==previousId);
+            if(j>0)[queue[0],queue[j]]=[queue[j],queue[0]];
+        }
+        return queue;
     }
-    function prepareSession(){
-        session={queue:buildLearningQueue(words),currentIndex:0,phase:'PREVIEW',lastInput:''};
+    function prepareSession(previousId=null){
+        session={queue:buildLearningQueue(words,previousId),currentIndex:0,phase:'PREVIEW',lastInput:''};
     }
     function ensureLearningWord(){
-        while(session.currentIndex<session.queue.length&&session.queue[session.currentIndex].deleted)session.currentIndex++;
-        if(session.currentIndex>=session.queue.length&&!pendingMobileDelete&&words.some(w=>!w.deleted))prepareSession();
+        let skipped=false;
+        while(session.currentIndex<session.queue.length&&session.queue[session.currentIndex].deleted){session.currentIndex++;skipped=true;}
+        if(skipped){session.phase='PREVIEW';session.lastInput='';}
+        if(session.currentIndex>=session.queue.length&&!pendingMobileDelete&&words.some(w=>!w.deleted)){
+            prepareSession(session.queue[session.queue.length-1]?.id);
+        }
         return session.queue[session.currentIndex]||null;
     }
 
@@ -8188,6 +8213,14 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         return pool;
     }
 
+    function shuffleSentenceRound(pool,previous=null){
+        const queue=shuffleArray(pool);
+        if(previous&&queue.length>1&&queue[0].text===previous.text){
+            const j=queue.findIndex(x=>x.text!==previous.text);
+            if(j>0)[queue[0],queue[j]]=[queue[j],queue[0]];
+        }
+        return queue;
+    }
     function prefetchUpcomingSentenceVerbs() {
 
         // 只预计算后面 6 句：N+1 ~ N+6
@@ -8304,7 +8337,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     function startSentenceMode(limit = null) {
         cancelSentenceAutoNext();
-        const pool = shuffleArray(buildSentencePool());
+        const pool = shuffleSentenceRound(buildSentencePool(),sentenceSession.items[sentenceSession.index]);
         sentenceSession = {
             items: limit ? pool.slice(0, Math.min(limit, pool.length)) : pool,
             index: 0,
@@ -8674,7 +8707,7 @@ if (sentenceSession.index >= sentenceSession.items.length) {
         return;
     }
 
-    sentenceSession.items = shuffleArray(buildSentencePool());
+    sentenceSession.items = shuffleSentenceRound(buildSentencePool(),sentenceSession.items[sentenceSession.items.length-1]);
     sentenceSession.index = 0;
 
     if (sentenceSession.items.length === 0) {
@@ -8797,7 +8830,7 @@ const item = sentenceSession.items[sentenceSession.index];
         if(p==='add') renderApiConfigForm(); 
         if(p==='learn')renderQuiz();
         if(p==='sentences' && !preserveSentenceRound) {
-            const pool = shuffleArray(buildSentencePool());
+            const pool = shuffleSentenceRound(buildSentencePool(),sentenceSession.items[sentenceSession.index]);
             sentenceSession = { items: pool, index: 0, revealed: false, limit: null, viewed: 0 };
             renderSentence();
         } else if (p==='sentences') {
