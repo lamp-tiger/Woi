@@ -2354,6 +2354,7 @@
 .woi-import-preview-field{font-size:12px;line-height:1.6;margin:3px 0;color:var(--text);white-space:pre-wrap}
 .woi-import-preview-field b{font-weight:600;color:var(--muted)}
 .woi-import-preview-trans{color:var(--muted)}
+#import-check-summary{white-space:pre-wrap}
 .woi-import-preview-label{font-size:12px;font-weight:600;color:var(--muted);margin-top:2px}
 @media(max-width:480px){#import-confirm-modal .confirm-box{padding:14px;gap:6px}.woi-import-preview-item{padding:9px 10px}#import-confirm-modal .confirm-buttons button{font-size:14px;padding:11px}}
 </style>
@@ -3711,7 +3712,12 @@ function getImportCountUnit() {
         return texts.join('\n').trim();
     }
 
-    function outputBudget(prompt) { return 6000; }
+    function outputBudget(prompt,config=apiConfig){
+    // Keep unknown/custom and DeepSeek-compatible model limits unchanged.
+    // Long extraction requests on Gemini/OpenAI get more headroom, not a compulsory spend.
+    if(!['gemini','openai'].includes(config.provider))return 6000;
+    return Math.min(16384,Math.max(8192,Math.ceil(String(prompt||'').length*1.5/1024)*1024));
+}
     function getPromptLimit(p){const m=p.match(/(?:最多|上限|最大|at most|maximum(?: of)?|up to|no more than)\s*(\d{1,2})|(?:select|choose|sele[cç]ione|elige)\s+(?:the\s+|as\s+|las\s+)?(\d{1,2})|(?:最も重要な|가장 중요한)\s*(\d{1,2})/i);const n=m?Number(m[1]||m[2]||m[3]):Infinity;return Math.max(1,n);}
     function geminiGeneration(config, limit) {
         const model = config.model.toLowerCase();
@@ -3728,14 +3734,14 @@ function getImportCountUnit() {
     let lastAIUsage = null;
     function recordAIUsage(data,provider) {
         const u=data.usageMetadata || data.usage || {};
-        lastAIUsage={input:u.promptTokenCount ?? u.input_tokens ?? u.prompt_tokens,output:u.candidatesTokenCount ?? u.output_tokens ?? u.completion_tokens,thinking:u.thoughtsTokenCount ?? u.output_tokens_details?.reasoning_tokens ?? u.completion_tokens_details?.reasoning_tokens,total:u.totalTokenCount ?? u.total_tokens};
+        lastAIUsage={input:u.promptTokenCount ?? u.input_tokens ?? u.prompt_tokens,output:u.candidatesTokenCount ?? u.output_tokens ?? u.completion_tokens,thinking:u.thoughtsTokenCount ?? u.output_tokens_details?.reasoning_tokens ?? u.completion_tokens_details?.reasoning_tokens,total:u.totalTokenCount ?? u.total_tokens,finishReason:data.candidates?.[0]?.finishReason??data.choices?.[0]?.finish_reason??data.incomplete_details?.reason??null};
     }
     function apiError(response,data,provider) {
         const detail=String(data?.error?.message || data?.message || response.statusText || '').slice(0,420);
         const hint=({400:'Check model / protocol / thinking options.',401:'Check API key.',403:'Check project permission, key restriction or region.',404:'Model or endpoint not available to this key.',429:'Rate limit or API quota / billing.',500:'Provider server error.',503:'Provider busy; try again or switch provider.'})[response.status]||'';
         return new Error(provider+' HTTP '+response.status+' · '+hint+' '+detail.replace(/(AIza[\w-]+|sk-[\w-]+)/g,'[key hidden]'));
     }
-    async function callGemini(prompt, config=apiConfig, limit=outputBudget(prompt)) {
+    async function callGemini(prompt, config=apiConfig, limit=outputBudget(prompt,config)) {
         const response = await fetchWithTimeout(buildGeminiEndpoint(config), {
             method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
             body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:geminiGeneration(config,limit)})
@@ -3747,11 +3753,11 @@ function getImportCountUnit() {
         if(!output) throw new Error('Gemini returned no text: '+(data.candidates?.[0]?.finishReason||data.promptFeedback?.blockReason||'empty'));
         return output;
     }
-    async function callDeepSeek(prompt,config=apiConfig,limit=outputBudget(prompt)) {
+    async function callDeepSeek(prompt,config=apiConfig,limit=outputBudget(prompt,config)) {
         return callOpenAICompatible(prompt,config,limit);
     }
 
-    async function callOpenAICompatible(prompt,config=apiConfig,limit=outputBudget(prompt)) {
+    async function callOpenAICompatible(prompt,config=apiConfig,limit=outputBudget(prompt,config)) {
         const response=await fetchWithTimeout(buildAIEndpoint(config),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+config.apiKey},body:JSON.stringify(buildRequestBody(config.provider,config,prompt,limit))},90000);
         const data=await response.json().catch(()=>({}));
         if(!response.ok) throw apiError(response,data,AI_PROVIDERS[config.provider].label);
@@ -3793,7 +3799,7 @@ function getImportCountUnit() {
         return responseJson.choices?.[0]?.message?.content || responseJson.choices?.[0]?.text || '';
     }
 
-    async function callAI(prompt,config=apiConfig,limit=outputBudget(prompt)) {
+    async function callAI(prompt,config=apiConfig,limit=outputBudget(prompt,config)) {
         lastAIUsage=null;
         return config.provider==='gemini'?callGemini(prompt,config,limit):callOpenAICompatible(prompt,config,limit);
     }
@@ -7585,6 +7591,81 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
     flush();return rows;
 }
+    function recoverImportJSON(jsonText){
+    // Recover only syntactically complete, independently parsed array elements.
+    // Do not guess missing quotes, braces, translations, or verb records.
+    let pos=0;
+    const white=()=>{while(pos<jsonText.length&&/\s/.test(jsonText[pos]))pos++;};
+    function readArray(){
+        white();if(jsonText[pos]!=='[')return null;
+        pos++;white();const result=[];
+        if(jsonText[pos]===']'){pos++;return {result,closed:true};}
+        while(pos<jsonText.length){
+            white();if(jsonText[pos]!=='{')break;
+            const start=pos;let stack=[],quoted=false,escaped=false,done=false,broken=false;
+            for(;pos<jsonText.length;pos++){
+                const c=jsonText[pos];
+                if(quoted){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')quoted=false;continue;}
+                if(c==='"'){quoted=true;continue;}
+                if(c==='{'||c==='[')stack.push(c);
+                else if(c==='}'||c===']'){
+                    const open=stack.pop();if((c==='}'&&open!=='{')||(c===']'&&open!=='[')){broken=true;break;}
+                    if(!stack.length){pos++;done=true;break;}
+                }
+            }
+            if(!done||broken)break;
+            try{const value=JSON.parse(jsonText.slice(start,pos));if(!value||typeof value!=='object'||Array.isArray(value))break;result.push(value);}catch(e){break;}
+            white();
+            if(jsonText[pos]===']'){pos++;return {result,closed:true};}
+            if(jsonText[pos]!==',')break;
+            pos++;
+        }
+        return {result,closed:false};
+    }
+    white();
+    if(jsonText[pos]==='['){const items=readArray();return items?{items:items.result,verbs:[],itemsComplete:items.closed}:null;}
+    const prefix=jsonText.match(/^\s*\{\s*"(?:items|words|vocabulary)"\s*:\s*/);
+    if(!prefix)return null;
+    pos=prefix[0].length;
+    const items=readArray();if(!items)return null;
+    let verbs=[];
+    if(items.closed){
+        const next=jsonText.slice(pos).match(/^\s*,\s*"verbs"\s*:\s*/);
+        if(next){pos+=next[0].length;const found=readArray();if(found)verbs=found.result;}
+    }
+    return {items:items.result,verbs,itemsComplete:items.closed};
+}
+    function parseStructuredImportJSON(jsonText,newWord,legacyVerbs){
+    let data,recovery=null;
+    try{data=JSON.parse(jsonText);}catch(e){
+        recovery=recoverImportJSON(jsonText);
+        if(!recovery)return null;
+        data=recovery;
+    }
+    const list=Array.isArray(data)?data:data&&(data.items||data.words||data.vocabulary);
+    if(!Array.isArray(list))return null;
+    const pick=(item,keys)=>{const key=keys.find(k=>typeof item[k]==='string'&&item[k].trim());return key?item[key].trim():'';};
+    const shared=[...legacyVerbs,...(Array.isArray(data?.verbs)?data.verbs:[])];
+    const rows=list.filter(item=>item&&typeof item==='object'&&!Array.isArray(item)).map(item=>{
+        const w={
+            ...newWord(pick(item,['word','term','单词','単語'])),
+            origJP:pick(item,['origJP','orig_jp','original','original_sentence','原句','原文']),
+            genJP:pick(item,['genJP','gen_jp','example','example_sentence','例句','例文']),
+            origCN:pick(item,['origCN','orig_cn','original_translation','original_trans','原句翻译','原文翻译','原文訳']),
+            genCN:pick(item,['genCN','gen_cn','example_translation','example_trans','例句翻译','例文翻译','例文訳'])
+        };
+        const local=Array.isArray(item.verbs)?item.verbs:[];
+        attachVerbsToImportedWords([w],[...local,...shared]);
+        const seen=new Set();
+        w.verbData=w.verbData.filter(v=>{const key=JSON.stringify([v.surface_form,v.dictionary_form,v.source]);if(seen.has(key))return false;seen.add(key);return true;});
+        return w;
+    });
+    if(recovery)rows.importWarning=recovery.itemsComplete?'json-tail':'json-items';
+    return rows;
+}
+    function wasOutputTruncated(usage){
+    return /^(?:MAX_TOKENS|length|max_output_tokens|max_completion_tokens)$/i.test(String(usage?.finishReason||''));
+}
     function parseAIImportWords(text) {
         // Chat exports may contain Markdown hard line breaks (a literal trailing backslash).
         const normalizedText = String(text || '').replace(/\r\n?/g, '\n').replace(/\\[ \t]*(?=\n|$)/g, '');
@@ -7605,24 +7686,8 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             const fenced = cleanedText.match(/```(?:json)?\s*([\[{][\s\S]*?)```/i);
             const jsonText = (fenced ? fenced[1] : cleanedText.replace(/^```(?:json)?[ \t]*\n/i, '').replace(/\n```[ \t]*$/, '')).trim();
             if (/^[\[{]/.test(jsonText)) {
-                try {
-                    const data = JSON.parse(jsonText);
-                    const list = Array.isArray(data) ? data : data && (data.items || data.words || data.vocabulary);
-                    if (Array.isArray(list)) {
-                        const pick = (item, keys) => {
-                            const key = keys.find(k => typeof item[k] === 'string' && item[k].trim());
-                            return key ? item[key].trim() : '';
-                        };
-                        const jsonWords = list.filter(item => item && typeof item === 'object' && !Array.isArray(item)).map(item => ({
-                            ...newWord(pick(item, ['word', 'term', '单词', '単語'])),
-                            origJP: pick(item, ['origJP', 'orig_jp', 'original', 'original_sentence', '原句', '原文']),
-                            genJP: pick(item, ['genJP', 'gen_jp', 'example', 'example_sentence', '例句', '例文']),
-                            origCN: pick(item, ['origCN', 'orig_cn', 'original_translation', 'original_trans', '原句翻译', '原文翻译', '原文訳']),
-                            genCN: pick(item, ['genCN', 'gen_cn', 'example_translation', 'example_trans', '例句翻译', '例文翻译', '例文訳'])
-                        })).filter(item => item.word);
-                        if (jsonWords.length) return attachVerbsToImportedWords(jsonWords, [...extracted.verbs, ...(Array.isArray(data?.verbs)?data.verbs:[])]);
-                    }
-                } catch (e) { /* Keep the original response available for manual correction. */ }
+                const jsonWords=parseStructuredImportJSON(jsonText,newWord,extracted.verbs);
+                if(jsonWords)return jsonWords;
             }
         }
         return attachVerbsToImportedWords(parsedWords, extracted.verbs);
@@ -7646,7 +7711,11 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         let duplicate=0,invalid=0,overflow=0;const accepted=[];
         for(const w of raw){if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
         pendingImportWords=accepted;pendingImportLang=lang;
-        const summary=accepted.length||duplicate||invalid||overflow ? (currentLang==='ja'?`新規：${accepted.length} · 重複：${duplicate} · 不完全：${invalid}${overflow?' · 上限超過：'+overflow:''}`:`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`) : (currentLang==='ja'?'読み取れる項目がありません。':'No items recognized.');
+        let summary=accepted.length||duplicate||invalid||overflow ? (currentLang==='ja'?`新規：${accepted.length} · 重複：${duplicate} · 不完全：${invalid}${overflow?' · 上限超過：'+overflow:''}`:`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`) : (currentLang==='ja'?'読み取れる項目がありません。':'No items recognized.');
+        if(raw.importWarning){
+            const warning=lang==='ja'?(raw.importWarning==='json-tail'?'AIの出力末尾が不完全です。読み取れた単語を表示します。動詞データが不足している可能性があります。':'AIの出力が途中で終了しました。完成した項目のみ表示します。未生成・不完全な項目は保存されません。'):(raw.importWarning==='json-tail'?'AI output ended incompletely. Recovered complete items; verb data may be missing.':'AI output ended early. Only complete recovered items are shown; unfinished items will not be saved.');
+            summary+='\n⚠ '+warning;
+        }
         setAIStatus(summary,accepted.length===0);
         if(!accepted.length){pendingImportLang=null;return;}
         document.getElementById('import-check-summary').textContent=summary;
@@ -8757,16 +8826,16 @@ const item = sentenceSession.items[sentenceSession.index];
         if(!text){setAIStatus(currentLang==='ja'?'入力欄が空です。':'Text is empty.',true);return;}
         // Already formatted input must be parsed locally, not sent back through an extraction model.
         const formattedItems=parseAIImportWords(text);
-        if(formattedItems.some(w=>validImportWord(w)||['origJP','genJP','origCN','genCN'].some(k=>typeof w[k]==='string'))){rememberImport(text);showImportConfirm(formattedItems,lang,Infinity);return;}
+        if(formattedItems.some(w=>validImportWord(w)||['origJP','genJP','origCN','genCN'].some(k=>typeof w[k]==='string'))){if(text!==aiCache?.content)rememberImport(text);showImportConfirm(formattedItems,lang,Infinity);return;}
         if(!prompt){setAIStatus(currentLang==='ja'?'プロンプトが空です。':'Prompt is empty.',true);return;}
         try{validConfig(c);}catch(e){document.getElementById('ai-settings').open=true;setAIStatus(e.message,true);return;}
         rememberImport(text);aiBusy=true;btn.disabled=true;area.readOnly=true;const before=btn.textContent;btn.textContent='…';
-        try{const request=buildAIImportPrompt(prompt,text,lang)+'\n\nFor this API request only, override the output layout above: return a JSON object, no Markdown, with an items array. Each item must have five nonempty strings: word, origJP, genJP, origCN, genCN. Use the requested language and Chinese translations. '+(lang==='ja'?'For Japanese, also include a top-level verbs array of objects with surface_form, dictionary_form, reading, source (orig or gen). ':'')+'Do not output explanations.';const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
+        try{const request=buildAIImportPrompt(prompt,text,lang)+'\n\n【API OUTPUT FORMAT: mandatory, overrides all other output-format instructions】Return compact JSON only, with root {"items":[...]}. Each item contains five nonempty strings: word, origJP, genJP, origCN, genCN. Preserve the requested selection criteria, Japanese readings and Chinese translations. '+(lang==='ja'?'Each item also has its own "verbs" array. Extract ONLY actual verbs appearing in that item’s origJP and genJP (not the entire source transcript). Each verb object contains surface_form (exact sentence form excluding furigana), dictionary_form (actual dictionary form), reading (dictionary-form kana), source (orig or gen). Include all relevant verbs in the two sentences, no adjectives, no non-occurring forms, no global verbs array, no duplicated verb records within the same sentence. If no verbs occur, use []. ':'')+'Finish each item before starting the next one. Do not output Markdown, commentary or any separate appendix.';const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
             if(aiCache?.key===cacheKey){content=aiCache.content;lastAIUsage=aiCache.usage;setAIStatus('Using previous result; no API request.');}
             else{setAIStatus(c.model+' · Processing…');content=await callAI(request,c);aiCache={key:cacheKey,content,usage:lastAIUsage};}
             showAIUsage();if(currentLang!==lang)throw new Error('Language changed. Please try again.');
-            const items=parseAIImportWords(content);area.value=content;if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,Infinity);
-            if(!pendingImportWords.length&&!items.some(validImportWord)){area.value=content;const missing=items.length?' ('+items.length+' incomplete)':'';setAIStatus(currentLang==='ja'?'有効な単語を読み取れませんでした。AIの出力を入力欄に保持しています。「元に戻す」で原文を復元できます。'+(items.length?' 不完全な項目：'+items.length:''):'No complete items parsed'+missing+'. AI response retained; Restore retrieves original.',true);}
+            const items=parseAIImportWords(content);area.value=content;if(wasOutputTruncated(lastAIUsage)&&!items.importWarning)items.importWarning='json-items';if(!items.some(validImportWord)||items.importWarning)aiCache=null;showImportConfirm(items,lang,Infinity);
+            if(!pendingImportWords.length&&!items.some(validImportWord)&&!items.importWarning){area.value=content;const missing=items.length?' ('+items.length+' incomplete)':'';setAIStatus(currentLang==='ja'?'有効な単語を読み取れませんでした。AIの出力を入力欄に保持しています。「元に戻す」で原文を復元できます。'+(items.length?' 不完全な項目：'+items.length:''):'No complete items parsed'+missing+'. AI response retained; Restore retrieves original.',true);}
         }catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;btn.disabled=false;area.readOnly=false;btn.textContent=before;}
     }
     // Optional encrypted account backup; no raw API keys are sent to Supabase.
