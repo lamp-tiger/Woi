@@ -2340,6 +2340,22 @@
 .verb-tree-dialog .verb-path-line{height:20px;flex-basis:20px}
 .verb-tree-note{padding:8px;text-align:center;white-space:normal;max-width:390px;margin:auto;font-size:12px;color:#596174}
 .verb-tree-dialog .verb-u-side-form{max-width:102px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Staged import preview, scroll independently of confirmation buttons. */
+#import-confirm-modal .confirm-box{width:min(94vw,620px);max-width:620px;max-height:90vh;max-height:90dvh;display:flex;flex-direction:column;overflow:hidden;gap:8px;padding:clamp(14px,3vw,26px)}
+#import-confirm-modal .confirm-box h3{margin:0}
+#import-confirm-modal .confirm-stats{margin:2px 0;padding:6px 12px;flex:none}
+#import-confirm-modal .confirm-stats div{margin:3px 0;font-size:14px}
+#import-confirm-modal .confirm-hint{margin:2px 0;font-size:12px!important}
+#import-confirm-modal .confirm-buttons{margin:2px 0 0;flex:none}
+.woi-import-preview{min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;max-height:44vh;border:1px solid var(--line);border-radius:9px;background:#fff;scrollbar-gutter:stable}
+.woi-import-preview-item{padding:10px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.woi-import-preview-item:last-child{border-bottom:0}
+.woi-import-preview-word{font-weight:700;font-size:15px;margin-bottom:6px;color:var(--text)}
+.woi-import-preview-field{font-size:12px;line-height:1.6;margin:3px 0;color:var(--text);white-space:pre-wrap}
+.woi-import-preview-field b{font-weight:600;color:var(--muted)}
+.woi-import-preview-trans{color:var(--muted)}
+.woi-import-preview-label{font-size:12px;font-weight:600;color:var(--muted);margin-top:2px}
+@media(max-width:480px){#import-confirm-modal .confirm-box{padding:14px;gap:6px}.woi-import-preview-item{padding:9px 10px}#import-confirm-modal .confirm-buttons button{font-size:14px;padding:11px}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -2879,6 +2895,8 @@ SUPABASE 数据库表结构说明
                 <span class="confirm-total-label">Total:</span> <span id="confirm-total-count" style="font-weight: bold;">0</span>
             </div>
         </div>
+        <div id="import-preview-label" class="woi-import-preview-label"></div>
+        <div id="import-preview-list" class="woi-import-preview" role="region" aria-labelledby="import-preview-label" tabindex="0"></div>
         <p class="confirm-hint" style="color: var(--muted); font-size: 14px;">确认要将这些单词导入到相应的词库吗？</p>
         <div class="confirm-buttons">
             <button class="btn-cancel btn-text-cancel" onclick="hideImportConfirm()">取消</button>
@@ -7472,7 +7490,9 @@ async function saveManualStudySession() {
             .replace(/^```json\s*/i, '')
             .replace(/^```\s*/i, '')
             .replace(/\s*```$/i, '')
-            .trim();
+            .trim()
+            .replace(/^\\(?=\[)/, '')
+            .replace(/\\(?=\]$)/, '');
 
         try {
             const parsed = JSON.parse(raw);
@@ -7536,6 +7556,35 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
 
     function woiUUID(){if(crypto.randomUUID)return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');}
+    function parseTextImportRows(cleanedText,newWord,fields){
+    const rows=[];
+    const optionalFields=/^(?:接续|接續|接続|含义|含義|意味|meaning|connection|structure)$/i;
+    const titleField=/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)$/i;
+    const labelPattern=[...fields.map(([,re])=>re.source.slice(1,-1)),optionalFields.source.slice(1,-1)].join('|');
+    const scanner=new RegExp('(?:^|[\\t \\u3000])('+labelPattern+')\\s*[:：]\\s*','gi');
+    let current=null;
+    function flush(){if(current&&current.word)rows.push(current);current=null;}
+    function scan(line){
+        const matches=[...line.matchAll(scanner)];
+        return {head:(matches.length?line.slice(0,matches[0].index):line).trim(),parts:matches.map((m,i)=>({label:m[1].trim(),value:line.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:line.length).trim()}))};
+    }
+    function assign(parts){
+        if(!current)return;
+        for(const p of parts){const field=fields.find(([,re])=>re.test(p.label));if(field)current[field[0]]=p.value;}
+    }
+    for(const raw of cleanedText.split('\n')){
+        const line=raw.trim().replace(/^\s*(?:#{1,6}\s+|>\s*)/,'').replace(/^[-+•・]\s*/,'').replace(/\*\*|__|`/g,'').trim();
+        if(!line||/^~~~/.test(line))continue;
+        const numbered=line.match(/^(?:[①-⑳㉑-㉟㊱-㊿]|[0-9０-９]{1,4}\\?[.)、．：:]|[（(][0-9０-９]{1,4}[）)])\s*(.+)$/);
+        if(numbered){
+            flush();const result=scan(numbered[1]);current=newWord(result.head.replace(/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)\s*[:：]\s*/i,'').trim());assign(result.parts);continue;
+        }
+        const pair=line.match(/^([^:：]{1,80})\s*[:：]\s*(.*)$/);
+        if(pair&&titleField.test(pair[1].trim())){flush();const result=scan(pair[2]);current=newWord(result.head);assign(result.parts);continue;}
+        const result=scan(line);if(!result.head)assign(result.parts);
+    }
+    flush();return rows;
+}
     function parseAIImportWords(text) {
         // Chat exports may contain Markdown hard line breaks (a literal trailing backslash).
         const normalizedText = String(text || '').replace(/\r\n?/g, '\n').replace(/\\[ \t]*(?=\n|$)/g, '');
@@ -7549,28 +7598,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             ['origJP', /^(?:原[句文]|original(?:\s+sentence)?)$/i],
             ['genJP', /^(?:例[句文]|example(?:\s+sentence)?)$/i]
         ];
-        let current = null;
-        const flush = () => {if(current && current.word) parsedWords.push(current); current = null;};
-        for (const raw of cleanedText.split('\n')) {
-            const line = raw.trim().replace(/^\s*(?:#{1,6}\s+|>\s*)/, '').replace(/^[-+•・]\s*/, '').replace(/\*\*|__|`/g, '').trim();
-            if (!line || /^~~~|^```/.test(line)) continue;
-            const numbered = line.match(/^(?:[①-⑳㉑-㉟㊱-㊿]|[0-9０-９]{1,4}\\?[.)、．：:]|[（(][0-9０-９]{1,4}[）)])\s*(.+)$/);
-            if (numbered) {
-                flush();
-                current = newWord(numbered[1].replace(/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)\s*[:：]\s*/i, '').trim());
-                continue;
-            }
-            const pair = line.match(/^([^:：]{1,80})\s*[:：]\s*(.*)$/);
-            if (!pair) continue;
-            const label = pair[1].trim(), value = pair[2].trim();
-            if (/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)$/i.test(label)) {
-                flush(); current = newWord(value); continue;
-            }
-            if (!current) continue;
-            const field = fields.find(([, pattern]) => pattern.test(label));
-            if (field) current[field[0]] = value;
-        }
-        flush();
+        parsedWords.push(...parseTextImportRows(cleanedText,newWord,fields));
         // Accept structured JSON if the model returns it instead of the requested text.
         // Never invent or substitute missing fields; normal import validation still applies.
         if (!parsedWords.some(validImportWord)) {
@@ -7602,6 +7630,15 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     let pendingImportLang=null, importWriting=false, aiBusy=false, aiCache=null;
     function validImportWord(w) {return ['word','origJP','genJP','origCN','genCN'].every(k=>typeof w[k]==='string'&&w[k].trim());}
+    function renderImportPreview(items,lang=currentLang){
+    const labels={ja:['インポート内容（確認後に保存）','原文','原文訳','例文','例文訳','動詞データ'],en:['Import preview (saved only after confirmation)','Original','Translation','Example','Translation','Verb data'],pt:['Prévia da importação (salvar após confirmar)','Original','Tradução','Exemplo','Tradução','Dados verbais'],ko:['가져오기 미리보기 (확인 후 저장)','원문','번역','예문','번역','동사 데이터'],es:['Vista previa (se guarda al confirmar)','Original','Traducción','Ejemplo','Traducción','Datos verbales']};
+    const a=labels[lang]||labels.en;
+    document.getElementById('import-preview-label').textContent=a[0]+' · '+items.length;
+    const preview=document.getElementById('import-preview-list');
+    const field=(label,value,cls='')=>'<div class="woi-import-preview-field '+cls+'"><b>'+escapeHtml(label)+'：</b>'+escapeHtml(value)+'</div>';
+    preview.innerHTML=items.map((w,i)=>'<article class="woi-import-preview-item"><div class="woi-import-preview-word">'+(i+1)+'. '+escapeHtml(w.word)+'</div>'+field(a[1],w.origJP)+field(a[2],w.origCN,'woi-import-preview-trans')+field(a[3],w.genJP)+field(a[4],w.genCN,'woi-import-preview-trans')+(lang==='ja'?'<div class="woi-import-preview-field woi-import-preview-trans">'+escapeHtml(a[5])+'：'+(w.verbData||[]).length+'</div>':'')+'</article>').join('');
+    preview.scrollTop=0;
+}
     function showImportConfirm(candidate=null,lang=currentLang,limit=MAX_AI_IMPORT_WORDS) {
         if(aiBusy && candidate===null || importWriting)return;
         const raw=candidate || parseAIImportWords(document.getElementById('import-area').value);
@@ -7615,9 +7652,10 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         document.getElementById('import-check-summary').textContent=summary;
         SUPPORTED_LANGUAGES.forEach(l=>{const el=document.getElementById(`confirm-${l}-count`);el.textContent=l===lang?accepted.length:0;el.parentElement.classList.toggle('woi-zero',l!==lang);});
         document.getElementById('confirm-total-count').textContent=accepted.length;
+        renderImportPreview(accepted,lang);
         document.getElementById('import-confirm-modal').classList.add('show');
     }
-    function hideImportConfirm(){if(importWriting)return;document.getElementById('import-confirm-modal').classList.remove('show');pendingImportWords=[];pendingImportLang=null;}
+    function hideImportConfirm(){if(importWriting)return;document.getElementById('import-confirm-modal').classList.remove('show');document.getElementById('import-preview-list').replaceChildren();pendingImportWords=[];pendingImportLang=null;}
     async function confirmImport(){
         if(importWriting||!pendingImportWords.length)return;
         if(currentLang!==pendingImportLang){hideImportConfirm();setAIStatus('Language changed. Please import again.',true);return;}
@@ -8719,7 +8757,7 @@ const item = sentenceSession.items[sentenceSession.index];
         if(!text){setAIStatus(currentLang==='ja'?'入力欄が空です。':'Text is empty.',true);return;}
         // Already formatted input must be parsed locally, not sent back through an extraction model.
         const formattedItems=parseAIImportWords(text);
-        if(formattedItems.some(validImportWord)){rememberImport(text);showImportConfirm(formattedItems,lang,Infinity);return;}
+        if(formattedItems.some(w=>validImportWord(w)||['origJP','genJP','origCN','genCN'].some(k=>typeof w[k]==='string'))){rememberImport(text);showImportConfirm(formattedItems,lang,Infinity);return;}
         if(!prompt){setAIStatus(currentLang==='ja'?'プロンプトが空です。':'Prompt is empty.',true);return;}
         try{validConfig(c);}catch(e){document.getElementById('ai-settings').open=true;setAIStatus(e.message,true);return;}
         rememberImport(text);aiBusy=true;btn.disabled=true;area.readOnly=true;const before=btn.textContent;btn.textContent='…';
@@ -8727,7 +8765,7 @@ const item = sentenceSession.items[sentenceSession.index];
             if(aiCache?.key===cacheKey){content=aiCache.content;lastAIUsage=aiCache.usage;setAIStatus('Using previous result; no API request.');}
             else{setAIStatus(c.model+' · Processing…');content=await callAI(request,c);aiCache={key:cacheKey,content,usage:lastAIUsage};}
             showAIUsage();if(currentLang!==lang)throw new Error('Language changed. Please try again.');
-            const items=parseAIImportWords(content);if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,Infinity);
+            const items=parseAIImportWords(content);area.value=content;if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,Infinity);
             if(!pendingImportWords.length&&!items.some(validImportWord)){area.value=content;const missing=items.length?' ('+items.length+' incomplete)':'';setAIStatus(currentLang==='ja'?'有効な単語を読み取れませんでした。AIの出力を入力欄に保持しています。「元に戻す」で原文を復元できます。'+(items.length?' 不完全な項目：'+items.length:''):'No complete items parsed'+missing+'. AI response retained; Restore retrieves original.',true);}
         }catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;btn.disabled=false;area.readOnly=false;btn.textContent=before;}
     }
