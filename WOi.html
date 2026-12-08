@@ -3813,9 +3813,42 @@ function getImportCountUnit() {
         if(lang!=='ja') return prompt;
         return prompt.replace(/"context"\s*:\s*"完整原句"/g,'"source": "orig"').replace(/context\s*=\s*完整原句/g,'source = orig（原句）或 gen（例句）');
     }
-    function buildAIImportPrompt(userPrompt,userText,lang=currentLang) {
-        return fixJapanesePrompt(userPrompt,lang)+'\n\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。每条词汇必须单独用①、②等编号开头，随后四行分别为 Original:、Example:、Original Trans:、Example Trans:（日语也可使用原文：、例文：、原文訳：、例文訳：）。每个字段必须非空；不要使用表格，词条不要使用JSON。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+userText;
+    function cleanTranscriptForAI(text){
+    const source=String(text||'').replace(/\r\n?/g,'\n');
+    const lines=source.split('\n');
+    // Only strip timestamps in a transcript-like input, never clock times inside dialogue.
+    const speaker=/^\s*(?:发言人|發言人|話者|話し手|speaker)\s*[0-9０-９]+\s*(?:[:：]\s*)?/i;
+    const time=/^\s*(?:\[|【)?\d{1,2}:\d{2}:\d{2}(?:[.,]\d{1,3})?(?:\]|】)?(?=\s|$)\s*/;
+    const transcript=lines.some(l=>speaker.test(l))||lines.filter(l=>time.test(l)).length>=2;
+    if(!transcript)return source.trim();
+    return lines.map(line=>{
+        if(/^\s*(?:转文本|轉文本|转写文本|轉寫文本|文字起こし)\s*$/.test(line))return '';
+        // The source format contains both speaker-only lines and timestamp-prefixed dialogue.
+        return line.replace(speaker,'').replace(time,'').trim();
+    }).filter(Boolean).join('\n');
+}
+    function buildAIImportPrompt(userPrompt,userText,lang=currentLang,mode='copy'){
+    const criteria=fixJapanesePrompt(userPrompt,lang);
+    const source=cleanTranscriptForAI(userText);
+    const scope='请认真从全文筛选符合用户水平的难词、固定搭配和语法，不要只检查开头。只要全文中存在符合标准的项目就输出，不凑数，不因为文本长、口语化或转写噪声就判定没有难点。保留原句完整内容和中文翻译；不要将转写错误当作正常词汇。';
+    if(mode==='api'){
+        const format='【直接 API 调用的唯一输出协议】用户提示词中的筛选标准、学习水平、数量要求和内容要求继续有效，但编号、Markdown、独立动词附录等排版要求以本协议为准。仅输出紧凑的合法 JSON，根对象为 {"items":[...]}。每个 item 必须包含五个非空字符串：word（含用户要求的假名、变形、词性等）、origJP（完整原句）、genJP（完整例句）、origCN（原句翻译）、genCN（例句翻译）。'+(lang==='ja'?'每个 item 还需有自己的 verbs 数组，只提取该条原句和例句实际出现的动词（不是全文的动词）。每条包含 surface_form（去掉振假名后的实际形式）、dictionary_form、reading（辞书形假名）、source（orig 或 gen）。不要重复记录，不将形容词纳入动词数组。无动词用 []。原句、例句和词条按用户要求标注假名。':'')+'如果且仅如果认真检查全文后确实没有符合标准的项目，输出 {"items":[]}，不要输出“无”或其他文本。每完成一个 item 再开始下一个，不输出分析、Markdown 或额外附录。';
+        return criteria+'\n\n'+scope+'\n\n'+format+'\n\n【待整理原文】\n'+source+'\n【原文结束】\n请按上面的 API JSON 协议完成提取。';
     }
+    return criteria+'\n\n'+scope+'\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。每条词汇必须单独用①、②等编号开头，随后四行分别为 Original:、Example:、Original Trans:、Example Trans:（日语也可使用原文：、例文：、原文訳：、例文訳：）。每个字段必须非空；不要使用表格，词条不要使用JSON。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），仅提取所选词条原句及例句中的动词，不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+source;
+}
+    function isExplicitEmptyImport(text){
+    const value=String(text||'').replace(/[\u200B\uFEFF]/g,'').trim().replace(/^```(?:json|text)?\s*/i,'').replace(/\s*```$/,'').trim();
+    try{
+        const data=JSON.parse(value);
+        if(Array.isArray(data))return data.length===0;
+        if(data&&typeof data==='object'){
+            const items=data.items??data.words??data.vocabulary;
+            return Array.isArray(items)&&items.length===0&&(!data.verbs||(Array.isArray(data.verbs)&&data.verbs.length===0));
+        }
+    }catch(e){}
+    return /^(?:无|無|なし|該当なし|該当項目なし|none|no items)(?:[。.!！])?(?:\s*【WOI_VERBS_JSON】\s*(?:```(?:json)?\s*)?\\?\[\s*\\?\](?:\s*```)?)?$/i.test(value);
+}
     function buildRequestBody(provider,config,prompt,limit=6000) {
         const body=config.protocol==='chat'?{model:config.model,messages:[{role:'user',content:prompt}]}:{model:config.model,input:prompt};
         if(provider==='deepseek') {
@@ -7749,7 +7782,9 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 }
     function showImportConfirm(candidate=null,lang=currentLang,limit=MAX_AI_IMPORT_WORDS) {
         if(aiBusy && candidate===null || importWriting)return;
-        const raw=candidate || parseAIImportWords(document.getElementById('import-area').value);
+        const sourceText=document.getElementById('import-area').value;
+        if(candidate===null&&isExplicitEmptyImport(sourceText)){pendingImportWords=[];pendingImportLang=null;setAIStatus(lang==='ja'?'抽出結果は0件です。保存する項目はありません。':'The extraction result contains 0 items. Nothing to save.');return;}
+        const raw=candidate || parseAIImportWords(sourceText);
         const existing=new Set(words.filter(w=>!w.deleted).map(w=>normalizeWordKey(w.word)));
         let duplicate=0,invalid=0,overflow=0;const accepted=[];
         for(const w of raw){if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
@@ -8869,14 +8904,21 @@ const item = sentenceSession.items[sentenceSession.index];
         if(!text){setAIStatus(currentLang==='ja'?'入力欄が空です。':'Text is empty.',true);return;}
         // Already formatted input must be parsed locally, not sent back through an extraction model.
         const formattedItems=parseAIImportWords(text);
+        if(isExplicitEmptyImport(text)){setAIStatus(lang==='ja'?'抽出結果は0件です。元の文章に戻してから再実行してください。':'The extraction result is empty. Restore the source before retrying.');return;}
         if(formattedItems.some(w=>validImportWord(w)||['origJP','genJP','origCN','genCN'].some(k=>typeof w[k]==='string'))){if(text!==aiCache?.content)rememberImport(text);showImportConfirm(formattedItems,lang,Infinity);return;}
         if(!prompt){setAIStatus(currentLang==='ja'?'プロンプトが空です。':'Prompt is empty.',true);return;}
         try{validConfig(c);}catch(e){document.getElementById('ai-settings').open=true;setAIStatus(e.message,true);return;}
         rememberImport(text);aiBusy=true;btn.disabled=true;area.readOnly=true;const before=btn.textContent;btn.textContent='…';
-        try{const request=buildAIImportPrompt(prompt,text,lang)+'\n\n【API OUTPUT FORMAT: mandatory, overrides all other output-format instructions】Return compact JSON only, with root {"items":[...]}. Each item contains five nonempty strings: word, origJP, genJP, origCN, genCN. Preserve the requested selection criteria, Japanese readings and Chinese translations. '+(lang==='ja'?'Each item also has its own "verbs" array. Extract ONLY actual verbs appearing in that item’s origJP and genJP (not the entire source transcript). Each verb object contains surface_form (exact sentence form excluding furigana), dictionary_form (actual dictionary form), reading (dictionary-form kana), source (orig or gen). Include all relevant verbs in the two sentences, no adjectives, no non-occurring forms, no global verbs array, no duplicated verb records within the same sentence. If no verbs occur, use []. ':'')+'Finish each item before starting the next one. Do not output Markdown, commentary or any separate appendix.';const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
+        try{const request=buildAIImportPrompt(prompt,text,lang,'api');const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
             if(aiCache?.key===cacheKey){content=aiCache.content;lastAIUsage=aiCache.usage;setAIStatus('Using previous result; no API request.');}
             else{setAIStatus(c.model+' · Processing…');content=await callAI(request,c);aiCache={key:cacheKey,content,usage:lastAIUsage};}
             showAIUsage();if(currentLang!==lang)throw new Error('Language changed. Please try again.');
+            if(isExplicitEmptyImport(content)&&!wasOutputTruncated(lastAIUsage)){
+                aiCache=null;
+                // An explicit empty extraction is not a parser error. Keep the original source available for a manual retry.
+                area.value=text;
+                setAIStatus(lang==='ja'?'AIの抽出結果は0件でした。原文を保持しています。難しい語句が含まれる場合は、もう一度実行するか、原文を分けて試してください。':'AI returned 0 items. The source is retained. If it contains difficult vocabulary, retry manually or split the source.');return;
+            }
             const items=parseAIImportWords(content);area.value=content;if(wasOutputTruncated(lastAIUsage)&&!items.importWarning)items.importWarning='json-items';if(!items.some(validImportWord)||items.importWarning)aiCache=null;showImportConfirm(items,lang,Infinity);
             if(!pendingImportWords.length&&!items.some(validImportWord)&&!items.importWarning){area.value=content;const missing=items.length?' ('+items.length+' incomplete)':'';setAIStatus(currentLang==='ja'?'有効な単語を読み取れませんでした。AIの出力を入力欄に保持しています。「元に戻す」で原文を復元できます。'+(items.length?' 不完全な項目：'+items.length:''):'No complete items parsed'+missing+'. AI response retained; Restore retrieves original.',true);}
         }catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;btn.disabled=false;area.readOnly=false;btn.textContent=before;}
