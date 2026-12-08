@@ -3825,8 +3825,8 @@ function getImportCountUnit() {
         return new Error(provider+' HTTP '+response.status+' · '+hint+' '+detail.replace(/(AIza[\w-]+|sk-[\w-]+)/g,'[key hidden]'));
     }
     function aiImportSchema(lang){
-    const properties={word:{type:'string',description:'Vocabulary or grammar expression, without numbering'},origJP:{type:'string',description:'Complete original sentence from source'},genJP:{type:'string',description:'Complete new example sentence'},origCN:{type:'string',description:'Chinese translation of original sentence'},genCN:{type:'string',description:'Chinese translation of example sentence'}};
-    if(lang==='ja')properties.verbs={type:'array',items:{type:'object',properties:{surface_form:{type:'string'},dictionary_form:{type:'string'},reading:{type:'string'},source:{type:'string',enum:['orig','gen']}},required:['surface_form','dictionary_form','reading','source']}};
+    const properties={word:{type:'string',description:'Vocabulary or grammar expression, without numbering'},origJP:{type:'string',description:'Complete original sentence or independent clause taken verbatim from source'},genJP:{type:'string',description:'Complete new example sentence'},origCN:{type:'string',description:'Chinese translation of original sentence'},genCN:{type:'string',description:'Chinese translation of example sentence'}};
+    if(lang==='ja')properties.verbs={type:'array',items:{type:'object',properties:{surface_form:{type:'string'},dictionary_form:{type:'string'},reading:{type:'string',description:'Full hiragana reading of surface_form, not the dictionary form'},source:{type:'string',enum:['orig','gen']}},required:['surface_form','dictionary_form','reading','source']}};
     return {type:'object',properties:{items:{type:'array',items:{type:'object',properties,required:Object.keys(properties)}}},required:['items']};
 }
     async function callGemini(prompt, config=apiConfig, limit=outputBudget(prompt,config), importLang=null) {
@@ -3877,9 +3877,10 @@ function getImportCountUnit() {
     function buildAIImportPrompt(userPrompt,userText,lang=currentLang,mode='copy'){
     const criteria=fixJapanesePrompt(userPrompt,lang);
     const source=cleanTranscriptForAI(userText);
-    const scope='请逐段逐句扫描全文，分别检查难词、固定搭配和语法，三类都符合时都要提取；不能只选少量代表性项目，不要只检查开头。除非用户明确给出数量上限，否则收集全部超出用户水平、值得学习的不同项目，不凑数，不因文本长、口语化或转写噪声就判定没有难点。保留完整原句和中文翻译；不要将转写错误当作正常词汇。'+(lang==='ja'?' 对日语尤其检查复合词、惯用表达、口语缩略、敬语、助动词和复合语法；按用户指定的JLPT水平判断，词汇及文法均需独立检查。':'');
+    const jaShort='【日语学习难度校准】以下句长标准优先于旧提示词中的较宽松长度限制。原句优先10-20字，最长30字；例句优先8-15字，最长20字（文法必要时25字）。字数不含假名注音、空格、标点。除目标词或文法外，句中其余表达尽量为N5-N4；优先一个简单主句、一个知识点。避免复杂敬语、多层修饰、长并列、嵌套从句、额外陌生词。原文长时可选取其中连续、语法及语义独立的短句或短分句，禁止改写、拼接或冒充原句；没有合适原句则跳过该项。仍须扫描全文，不限总数量。动词数据只来自最终选中的原句和例句；surface_form为实际完整变形，dictionary_form为最初实义动词辞书形，reading为surface_form整体平假名读音，补助动词与实义动词组成完整表达时整体记录。';
+    const scope='请逐段逐句扫描全文，分别检查难词、固定搭配和语法，三类都符合时都要提取；不能只选少量代表性项目，不要只检查开头。除非用户明确给出数量上限，否则收集全部超出用户水平、值得学习的不同项目，不凑数，不因文本长、口语化或转写噪声就判定没有难点。保留完整原句和中文翻译；不要将转写错误当作正常词汇。'+(lang==='ja'?' 对日语尤其检查复合词、惯用表达、口语缩略、敬语、助动词和复合语法；按用户指定的JLPT水平判断，词汇及文法均需独立检查。\n'+jaShort:'');
     if(mode==='api'){
-        const format='【直接 API 调用的唯一输出协议】用户提示词中的筛选标准、学习水平、数量要求和内容要求继续有效，但编号、Markdown、独立动词附录等排版要求以本协议为准。仅输出紧凑的合法 JSON，根对象为 {"items":[...]}。每个 item 必须包含五个非空字符串：word（仅词汇、固定搭配或语法本身及用户要求的假名、变形、词性等；绝对不包含①②③、1.、2.等编号）、origJP（完整原句）、genJP（完整例句）、origCN（原句翻译）、genCN（例句翻译）。'+(lang==='ja'?'每个 item 还需有自己的 verbs 数组，只提取该条原句和例句实际出现的动词（不是全文的动词）。每条包含 surface_form（去掉振假名后的实际形式）、dictionary_form、reading（辞书形假名）、source（orig 或 gen）。不要重复记录，不将形容词纳入动词数组。无动词用 []。原句、例句和词条按用户要求标注假名。':'')+'如果且仅如果认真检查全文后确实没有符合标准的项目，输出 {"items":[]}，不要输出“无”或其他文本。每完成一个 item 再开始下一个，不输出分析、Markdown 或额外附录。';
+        const format='【直接 API 调用的唯一输出协议】用户提示词中的筛选标准、学习水平、数量要求和内容要求继续有效，但编号、Markdown、独立动词附录等排版要求以本协议为准。仅输出紧凑的合法 JSON，根对象为 {"items":[...]}。每个 item 必须包含五个非空字符串：word（仅词汇、固定搭配或语法本身及用户要求的假名、变形、词性等；绝对不包含①②③、1.、2.等编号）、origJP（完整原句）、genJP（完整例句）、origCN（原句翻译）、genCN（例句翻译）。'+(lang==='ja'?'每个 item 还需有自己的 verbs 数组，只提取该条原句和例句实际出现的动词（不是全文的动词）。每条包含 surface_form（去掉振假名后的实际形式）、dictionary_form、reading（surface_form整体平假名读音，不是辞书形读音）、source（orig 或 gen）。不要重复记录，不将形容词纳入动词数组。无动词用 []。原句、例句和词条按用户要求标注假名。':'')+'如果且仅如果认真检查全文后确实没有符合标准的项目，输出 {"items":[]}，不要输出“无”或其他文本。每完成一个 item 再开始下一个，不输出分析、Markdown 或额外附录。';
         return criteria+'\n\n'+scope+'\n\n'+format+'\n\n【待整理原文】\n'+source+'\n【原文结束】\n请按上面的 API JSON 协议完成提取。';
     }
     return criteria+'\n\n'+scope+'\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。每条词汇必须单独用①、②等编号开头，随后四行分别为 Original:、Example:、Original Trans:、Example Trans:（日语也可使用原文：、例文：、原文訳：、例文訳：）。每个字段必须非空；不要使用表格，词条不要使用JSON。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），仅提取所选词条原句及例句中的动词，不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+source;
@@ -4073,7 +4074,7 @@ Example Trans: 他对自己个人的仪表非常讲究。`,
   {
     "surface_form": "書けなかった",
     "dictionary_form": "書く",
-    "reading": "かく",
+    "reading": "かけなかった",
     "source": "orig"
   }
 ]
@@ -4083,14 +4084,12 @@ Example Trans: 他对自己个人的仪表非常讲究。`,
 
 surface_form = 句中实际出现的动词形式
 dictionary_form = 辞书形
-reading = 辞书形读音
+reading = surface_form整体平假名读音
 source = orig（原句）或 gen（例句）
 不输出 verb_class
 不输出 conjugation_path
 不输出 A/I/U/E/O/音便
-复合结构拆开，例如「選んでくれた」拆成：
-選んで → 選ぶ
-くれた → くれる
+实义动词与补助动词构成完整表达时不拆分，例如「選んでくれた」整体记录，dictionary_form 为「選ぶ」，reading 为「えらんでくれた」。
 形容词不得写入此 JSON`,
         pt: `Meu nível de português: 【A2/B1】
 Extraia palavras ou expressões difíceis do texto que eu fornecer (se houver mais de 8, selecione as 8 mais importantes).
@@ -4219,6 +4218,45 @@ Example Trans: 我想和你谈谈这个问题。`
         mobileNextPressTimer = null;
     }
 
+
+    // Preserve the source and translation in the library. Only select which
+    // complete sentence pairs enter everyday Japanese learning.
+    function japaneseLearningText(text){
+        return String(text||'').replace(/[（(][ぁ-んァ-ヶー\s]+[）)]/gu,'').trim();
+    }
+    function japaneseLearningLength(text){
+        return Array.from(japaneseLearningText(text).replace(/[\s\p{P}]/gu,'')).length;
+    }
+    function isJapaneseGrammarStudyItem(word){
+        return /^[\s（(]*[～〜~]/u.test(String(word||''))||/[（(](?:文法|句型)[）)]/u.test(String(word||''));
+    }
+    function learningSentenceProfile(w,side){
+        const text=String(w[side+'JP']||'').trim();
+        const translation=String(w[side+'CN']||'').trim();
+        const length=japaneseLearningLength(text);
+        const limit=side==='orig'?30:isJapaneseGrammarStudyItem(w.word)?25:20;
+        // Dangling connective forms are not independent source sentences.
+        const dangling=/(?:であり|であって|というのも|ために|ので|から|けれども|ですが)[。！？!?]*$/u.test(japaneseLearningText(text));
+        return {side,text,translation,length,limit,usable:!!(text&&translation),easy:!!(text&&translation)&&length<=limit&&!dangling};
+    }
+    function learningSentenceSides(w,lang=currentLang){
+        if(lang!=='ja')return ['orig','gen'];
+        const candidates=['orig','gen'].map(side=>learningSentenceProfile(w,side)).filter(x=>x.usable);
+        const easy=candidates.filter(x=>x.easy);
+        if(easy.length)return easy.map(x=>x.side);
+        // If no short pair exists, keep the shortest complete pair available;
+        // never invent a shorter original or reuse a mismatched translation.
+        const ranked=candidates.sort((a,b)=>a.length-b.length||(a.side==='gen'?-1:1));
+        return ranked.length?[ranked[0].side]:[];
+    }
+    function nextLearningPhase(phase,sides){
+        if(phase==='PREVIEW')return sides.includes('gen')?'GEN_PROMPT':sides.includes('orig')?'ORIG_PROMPT':null;
+        if(phase==='GEN_PROMPT')return 'GEN_VERIFY';
+        if(phase==='GEN_VERIFY')return sides.includes('orig')?'ORIG_PROMPT':null;
+        if(phase==='ORIG_PROMPT')return 'ORIG_VERIFY';
+        return null;
+    }
+
     async function handleNext() {
         if(learningAdvanceBusy)return;
         learningAdvanceBusy=true;
@@ -4236,12 +4274,8 @@ Example Trans: 我想和你谈谈这个问题。`
                 }
             }
     
-            // 保留原有的阶段切换逻辑（完全不变）
-            const p = session.phase;
-            if(p==='PREVIEW') session.phase='GEN_PROMPT';
-            else if(p==='GEN_PROMPT') session.phase='GEN_VERIFY';
-            else if(p==='GEN_VERIFY') session.phase='ORIG_PROMPT';
-            else if(p==='ORIG_PROMPT') session.phase='ORIG_VERIFY';
+            const p=nextLearningPhase(session.phase,learningSentenceSides(session.queue[session.currentIndex]));
+            if(p)session.phase=p;
             else { 
                 await finishWord(); 
                 session.currentIndex++; 
@@ -6776,8 +6810,9 @@ async function saveManualStudySession() {
             const word = session.queue[i];
             if (!word || !Array.isArray(word.verbData)) continue;
 
+            const sides=learningSentenceSides(word);
             for (const verb of word.verbData) {
-                if (!verb || !verb.dictionary_form || !verb.surface_form) continue;
+                if (!verb || !verb.dictionary_form || !verb.surface_form || (verb.source&&!sides.includes(verb.source))) continue;
                 tasks.push({
                     dictionaryForm: verb.dictionary_form,
                     surfaceForm: verb.surface_form
@@ -6834,12 +6869,19 @@ async function saveManualStudySession() {
 
         const isMobile = window.innerWidth <= 768;
         let html = `<div class="word-title">${escapeHtml(word.word)}</div>`;
+        const sides=learningSentenceSides(word);
+        if((session.phase.startsWith('ORIG_')&&!sides.includes('orig'))||(session.phase.startsWith('GEN_')&&!sides.includes('gen'))){
+            session.phase='PREVIEW';session.lastInput='';
+        }
+        const previewBox=side=>`<div class="preview-box"><b>${t(side==='orig'?'context':'usage')}</b> ${renderClickableJapaneseSentence(word[side+'JP'],word.verbData||[])} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('${side}')">🔊</button></div>`;
 
         switch(session.phase) {
             case 'PREVIEW':
-                html += `<span class="phase-tag" style="background:var(--woi-static)">${t('phasePreview')}</span>
-                         <div class="preview-box"><b>${t('context')}</b> ${renderClickableJapaneseSentence(word.origJP, word.verbData || [])} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('orig')">🔊</button></div>
-                         <div class="preview-box"><b>${t('usage')}</b> ${renderClickableJapaneseSentence(word.genJP, word.verbData || [])} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('gen')">🔊</button></div>`;
+                html += `<span class="phase-tag" style="background:var(--woi-static)">${t('phasePreview')}</span>`+sides.map(previewBox).join('');
+                if(currentLang==='ja'){
+                    const reference=['orig','gen'].filter(side=>!sides.includes(side)&&String(word[side+'JP']||'').trim());
+                    if(reference.length)html+='<details style="font-size:12px;color:var(--muted);margin-top:10px;"><summary style="cursor:pointer">参考文を見る</summary>'+reference.map(previewBox).join('')+'</details>';
+                }
                 break;
             case 'GEN_PROMPT':
                 html += `<span class="phase-tag">${t('phaseRecallUsage')}</span><div class="quiz-prompt">${escapeHtml(word.genCN)}</div>`;
@@ -8170,9 +8212,10 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         for (
             const w of words.filter(x => !x.deleted && completedStudyCount(x)>=1)
         ) {
-
+            const sides=learningSentenceSides(w);
             // 原句
             if (
+                sides.includes('orig') &&
                 w.origJP &&
                 w.origJP.trim()
             ) {
@@ -8192,6 +8235,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
             // 例句
             if (
+                sides.includes('gen') &&
                 w.genJP &&
                 w.genJP.trim()
             ) {
@@ -8568,7 +8612,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         if (!word) return;
         if (type === 'orig') speakText(word.origJP);
         else if (type === 'gen') speakText(word.genJP);
-        else if (type === 'both') speakTextSequence([word.origJP, word.genJP]);
+        else if (type === 'both') speakTextSequence(learningSentenceSides(word).map(side=>word[side+'JP']));
     }
 
     let learningSpeechTimer = null;
@@ -8583,8 +8627,10 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         if (!word || !sentenceAutoSpeak) return;
 
         if (session.phase === 'PREVIEW') {
+            const sentences=learningSentenceSides(word).map(side=>word[side+'JP']);
+            if(!sentences.length)return;
             learningSpeechTimer = setTimeout(() => {
-                speakTextSequence([word.origJP, word.genJP]);
+                speakTextSequence(sentences);
             }, 80);
         } else if (session.phase === 'GEN_VERIFY') {
             learningSpeechTimer = setTimeout(() => {
