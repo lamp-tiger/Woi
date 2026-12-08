@@ -2790,7 +2790,8 @@ SUPABASE 数据库表结构说明
 <input type="text" id="ai-api-url" name="ai-base-url" placeholder="https://api.openai.com/v1" autocomplete="off" style="padding:8px; width:100%; box-sizing:border-box;">
 
 <label style="font-size:13px;">API KEY</label>
-<input type="password" id="ai-api-key" name="ai-api-key" placeholder="sk-..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="padding:8px; width:100%; box-sizing:border-box;">
+<input type="text" id="ai-api-key" readonly autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-label="API token (click to replace)" style="padding:8px; width:100%; box-sizing:border-box; -webkit-text-security:disc;">
+<output id="ai-key-reveal" hidden style="overflow-wrap:anywhere; user-select:text; font-size:12px;"></output>
 
 <label style="font-size:13px;">Model</label>
 <input type="text" id="ai-model" name="ai-model" list="ai-model-options" autocomplete="off" style="padding:8px; width:100%; box-sizing:border-box;">
@@ -2822,7 +2823,7 @@ SUPABASE 数据库表结构说明
 </div>
 
 <div class="woi-tool-buttons woi-settings-tools"><button type="button" onclick="testAIConfig()">Test API</button><button type="button" onclick="toggleKeyVisibility()">Show / hide key</button><button type="button" onclick="loadModelList()">Models ↻</button></div>
-<div class="woi-small">Saved automatically in this browser. Google AI membership and API billing are separate. Use Flash / Lite + low thinking for everyday imports.</div>
+<div id="ai-local-storage-note" class="woi-small">API keys stay saved on this browser. To replace a key, click its field, enter the new key and save the API settings. Cloud backup is optional.</div>
 <div class="woi-vault"><div class="woi-vault-head">Encrypted API backup</div><div class="woi-small">Optional: save encrypted configuration to your Woi account; restore once on another device. Use a separate passphrase (12+ characters). Keys remain stored locally after unlocking.</div><div class="woi-tool-buttons woi-settings-tools"><button type="button" onclick="saveApiVault()">Cloud backup</button><button type="button" onclick="restoreApiVault()">Restore from cloud</button><button type="button" onclick="deleteApiVault()">Delete cloud backup</button></div><div id="vault-status" class="woi-small" role="status"></div></div>
 </details>
 
@@ -3630,10 +3631,13 @@ function getImportCountUnit() {
         }
     }
 
+    let apiKeyDraft = null;
+    let apiKeyEditingProvider = null;
     function getCurrentProviderFormConfig(providerKey = document.getElementById('ai-provider').value) {
         return normalizeProviderConfig(providerKey, {
             baseUrl: document.getElementById('ai-api-url').value,
-            apiKey: document.getElementById('ai-api-key').value,
+            // The DOM is never the authority for a credential: password managers can change it.
+            apiKey: apiConfigStore.providers[providerKey]?.apiKey || '',
             model: document.getElementById('ai-model').value.trim(),
             protocol: document.getElementById('ai-protocol').value,
             reasoning: document.getElementById('ai-reasoning').value
@@ -3649,6 +3653,46 @@ function getImportCountUnit() {
         reasoning.innerHTML = options.map(option => '<option value="' + option.value + '">' + option.label + '</option>').join('');
     }
 
+    function resetApiKeyEditor(){
+    const el=document.getElementById('ai-api-key'),reveal=document.getElementById('ai-key-reveal');
+    apiKeyDraft=null;apiKeyEditingProvider=null;
+    if(el){
+        el.value='';el.readOnly=true;
+        const saved=!!apiConfig?.apiKey;
+        el.placeholder=currentLang==='ja'?(saved?'保存済み · 変更するにはタップ':'キーを入力するにはタップ'):(saved?'Saved · click to replace':'Click to enter API key');
+    }
+    if(reveal){reveal.hidden=true;reveal.textContent='';}
+    const note=document.getElementById('ai-local-storage-note');
+    if(note)note.textContent=currentLang==='ja'?'APIキーはこのブラウザに保存されます。変更する場合はキー欄をタップし、新しいキーを入力して「API設定を保存」を押してください。クラウド復元は任意です。':'API keys stay saved on this browser. To replace a key, click its field, enter the new key and save the API settings. Cloud backup is optional.';
+}
+    function beginApiKeyEdit(event){
+    if(!event?.isTrusted)return;
+    const el=document.getElementById('ai-api-key');
+    if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
+    if(apiKeyEditingProvider===apiConfig.provider&&!el.readOnly)return;
+    if(event.type==='keydown')event.preventDefault();
+    apiKeyEditingProvider=apiConfig.provider;apiKeyDraft=null;
+    el.value='';el.readOnly=false;
+    const reveal=document.getElementById('ai-key-reveal');
+    if(reveal){reveal.hidden=true;reveal.textContent='';}
+    el.focus();
+}
+    function recordApiKeyDraft(event){
+    const el=document.getElementById('ai-api-key');
+    if(!event?.isTrusted||el.readOnly||document.activeElement!==el||apiKeyEditingProvider!==apiConfig.provider)return;
+    // Autofill commonly emits change/input with no inputType or insertReplacementText.
+    // Only explicit typing, deletion, pasting or composition in the unlocked editor is accepted.
+    if(!/^(?:insertText|insertFromPaste|insertCompositionText|insertFromComposition|deleteContentBackward|deleteContentForward|deleteByCut|deleteWordBackward|deleteWordForward|historyUndo|historyRedo)$/.test(event.inputType||''))return;
+    apiKeyDraft={provider:apiConfig.provider,value:el.value.trim()};
+}
+    function saveExplicitApiKey(){
+    const draft=apiKeyDraft;
+    if(!draft||draft.provider!==apiConfig.provider||!draft.value)return false;
+    apiConfigStore.providers[draft.provider].apiKey=draft.value;
+    apiConfig.apiKey=draft.value;
+    aiCache=null;
+    return true;
+}
     function renderApiConfigForm() {
         const provider = document.getElementById('ai-provider');
         const baseUrl = document.getElementById('ai-api-url');
@@ -3660,8 +3704,7 @@ function getImportCountUnit() {
         renderReasoningOptions(apiConfig.provider);
         provider.value = apiConfig.provider;
         baseUrl.value = apiConfig.baseUrl || '';
-        apiKey.type='password';
-        apiKey.value = apiConfig.apiKey || '';
+        resetApiKeyEditor();
         model.value = apiConfig.model || '';
         protocol.value = apiConfig.protocol || 'responses';
         reasoning.value = apiConfig.reasoning || (apiConfig.provider === 'deepseek' ? 'off' : 'none');
@@ -8803,12 +8846,12 @@ const item = sentenceSession.items[sentenceSession.index];
 
     function setAIStatus(message,error=false){const el=document.getElementById('ai-status');if(el){el.textContent=message;el.dataset.error=String(error);}}
     function persistAIConfig(){try{localStorage.setItem(AI_CONFIG_STORAGE_KEY,JSON.stringify(apiConfigStore));return true;}catch(e){setAIStatus('Browser storage unavailable. Configuration retained only for this session.',true);return false;}}
-    function captureAIConfig(){apiConfig=getCurrentProviderFormConfig();apiConfig.apiKey=apiConfig.apiKey.trim();apiConfigStore.activeProvider=apiConfig.provider;apiConfigStore.providers[apiConfig.provider]=apiConfig;return persistAIConfig();}
-    function saveApiConfig(){const ok=captureAIConfig();renderApiConfigForm();if(ok)setAIStatus('API settings saved on this browser.');}
+    function captureAIConfig(){apiConfig=getCurrentProviderFormConfig(apiConfig.provider);apiConfig.apiKey=apiConfig.apiKey.trim();apiConfigStore.activeProvider=apiConfig.provider;apiConfigStore.providers[apiConfig.provider]=apiConfig;return persistAIConfig();}
+    function saveApiConfig(){saveExplicitApiKey();const ok=captureAIConfig();renderApiConfigForm();if(ok)setAIStatus(currentLang==='ja'?'API設定をこのブラウザに保存しました。':'API settings saved on this browser.');}
     function quickProviderChange(){document.getElementById('ai-provider').value=document.getElementById('ai-quick-provider').value;handleAIProviderChange();}
-    function setupAIControls(){['ai-api-url','ai-api-key','ai-model','ai-protocol','ai-reasoning'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{captureAIConfig();renderApiConfigForm();}));}
-    function clearApiConfig(){if(!confirm('Clear the selected API configuration on this browser?'))return;const k=apiConfig.provider;apiConfigStore.providers[k]=normalizeProviderConfig(k);apiConfig=apiConfigStore.providers[k];persistAIConfig();renderApiConfigForm();setAIStatus('Selected local API cleared.');}
-    function toggleKeyVisibility(){const el=document.getElementById('ai-api-key');el.type=el.type==='password'?'text':'password';}
+    function setupAIControls(){const el=document.getElementById('ai-api-key');el.addEventListener('click',beginApiKeyEdit);el.addEventListener('keydown',beginApiKeyEdit);el.addEventListener('input',recordApiKeyDraft);['ai-api-url','ai-model','ai-protocol','ai-reasoning'].forEach(id=>document.getElementById(id).addEventListener('change',event=>{if(!event.isTrusted)return;captureAIConfig();updateImportConfigSummary();}));}
+    function clearApiConfig(){if(!confirm('Clear the selected API configuration on this browser?'))return;aiCache=null;const k=apiConfig.provider;apiConfigStore.providers[k]=normalizeProviderConfig(k);apiConfig=apiConfigStore.providers[k];persistAIConfig();renderApiConfigForm();setAIStatus('Selected local API cleared.');}
+    function toggleKeyVisibility(){const el=document.getElementById('ai-key-reveal');if(!el)return;if(!el.hidden){el.hidden=true;el.textContent='';return;}el.textContent=apiConfig.apiKey|| (currentLang==='ja'?'キー未設定':'No saved key');el.hidden=false;}
     function showAIUsage(){const u=lastAIUsage||{};const a=currentLang==='ja'?['トークン','入力','出力','推論','合計']:['Tokens','Input','Output','Thinking','Total'];document.getElementById('ai-usage').textContent=Object.values(u).some(v=>v!=null)?`${a[0]} · ${a[1]} ${u.input??'—'} · ${a[2]} ${u.output??'—'} · ${a[3]} ${u.thinking??'—'} · ${a[4]} ${u.total??'—'}`:'';}
     function validConfig(c){if(!c.apiKey||!c.model||!c.baseUrl)throw new Error('API key, model and base URL are required.');const u=new URL(c.baseUrl);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))throw new Error('Use an HTTPS API endpoint.');if(u.username||u.password||u.search||u.hash)throw new Error('Base URL must not contain credentials, query or fragment.');}
     function aiFailure(e,c){return (e.name==='AbortError'?'Request timed out; retry manually.':e instanceof TypeError?'Network / CORS error. Check connection and endpoint.':String(e.message||e)).split(c?.apiKey||'\u0000').join('[key hidden]');}
@@ -8849,7 +8892,7 @@ const item = sentenceSession.items[sentenceSession.index];
     function askVaultPass(confirmPass=false){const p=prompt('Separate encryption passphrase (12+ characters). Keep it safe; it cannot be recovered.');if(p===null)return null;if(p.length<12)throw new Error('Use at least 12 characters.');if(confirmPass&&prompt('Repeat encryption passphrase:')!==p)throw new Error('Passphrases do not match.');return p;}
     let vaultBusy=false;
     async function saveApiVault(){if(vaultBusy)return;vaultBusy=true;try{captureAIConfig();if(!crypto.subtle)throw new Error('Open Woi via HTTPS or a secure local context.');if(!Object.values(apiConfigStore.providers).some(c=>c.apiKey))throw new Error('No API keys to back up.');const p=askVaultPass(true);if(p===null)return;if(!confirm('Replace the encrypted cloud API backup for this Woi account?'))return;vaultStatus('Encrypting…');const payload=await sealVault(apiConfigStore,p);const {error}=await sb.auth.updateUser({data:{[VAULT_FIELD]:payload}});if(error)throw error;vaultStatus('Encrypted cloud backup saved. Restore on another device using the same passphrase.');}catch(e){vaultStatus('Backup failed: '+e.message);}finally{vaultBusy=false;}}
-    async function restoreApiVault(){if(vaultBusy)return;vaultBusy=true;try{if(!crypto.subtle)throw new Error('Open Woi via HTTPS or a secure local context.');const {data,error}=await sb.auth.getUser();if(error)throw error;const v=data.user?.user_metadata?.[VAULT_FIELD];if(!v)throw new Error('No cloud backup for this account.');const p=askVaultPass();if(p===null)return;vaultStatus('Decrypting…');const restored=await openVault(v,p);if(!confirm('Replace local API profiles with this backup?')){vaultStatus('Cancelled.');return;}apiConfigStore=restored;apiConfig=restored.providers[restored.activeProvider];const saved=persistAIConfig();renderApiConfigForm();vaultStatus(saved?'Restored and saved on this browser.':'Restored for this session; local storage unavailable.');}catch(e){vaultStatus('Restore failed: '+(e.name==='OperationError'?'Incorrect passphrase or damaged backup.':e.message));}finally{vaultBusy=false;}}
+    async function restoreApiVault(){if(vaultBusy)return;vaultBusy=true;try{if(!crypto.subtle)throw new Error('Open Woi via HTTPS or a secure local context.');const {data,error}=await sb.auth.getUser();if(error)throw error;const v=data.user?.user_metadata?.[VAULT_FIELD];if(!v)throw new Error('No cloud backup for this account.');const p=askVaultPass();if(p===null)return;vaultStatus('Decrypting…');const restored=await openVault(v,p);if(!confirm('Replace local API profiles with this backup?')){vaultStatus('Cancelled.');return;}aiCache=null;apiConfigStore=restored;apiConfig=restored.providers[restored.activeProvider];const saved=persistAIConfig();renderApiConfigForm();vaultStatus(saved?'Restored and saved on this browser.':'Restored for this session; local storage unavailable.');}catch(e){vaultStatus('Restore failed: '+(e.name==='OperationError'?'Incorrect passphrase or damaged backup.':e.message));}finally{vaultBusy=false;}}
     async function deleteApiVault(){if(vaultBusy||!confirm('Delete encrypted cloud backup? Local keys are not affected.'))return;vaultBusy=true;try{const {error}=await sb.auth.updateUser({data:{[VAULT_FIELD]:null}});if(error)throw error;vaultStatus('Cloud backup deleted.');}catch(e){vaultStatus('Delete failed: '+e.message);}finally{vaultBusy=false;}}
 
 
