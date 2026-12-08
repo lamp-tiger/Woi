@@ -317,6 +317,54 @@
     font-variant-numeric: tabular-nums;
 }
 
+.study-timer-mini {
+    width: 44px;
+    height: 44px;
+    padding: 0 !important;
+    flex: 0 0 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    touch-action: manipulation;
+}
+.study-timer-mini .woi-timer-ring {
+    display: block;
+    width: 44px;
+    height: 44px;
+    overflow: visible;
+    pointer-events: none;
+}
+.woi-timer-ring .goal-track { stroke: rgba(255,255,255,.24); }
+.woi-timer-ring .goal-progress {
+    stroke: #fff;
+    transition: stroke-dashoffset .45s ease, stroke .35s ease;
+}
+.woi-timer-ring .goal-spark { opacity: 0; }
+.study-timer-mini.goal-complete .goal-progress {
+    stroke: #FFC58E;
+    stroke-width: 3.6;
+    filter: drop-shadow(0 0 2px #FFAB7D) drop-shadow(0 0 5px #FFAB7D);
+    animation: woi-goal-glow 3.2s ease-in-out infinite;
+}
+.study-timer-mini.goal-complete .goal-spark {
+    opacity: 1;
+    animation: woi-goal-spark 3.2s ease-in-out infinite;
+}
+@keyframes woi-goal-glow {
+    0%,100% { filter: drop-shadow(0 0 2px #FFAB7D) drop-shadow(0 0 4px #FFAB7D); }
+    50% { filter: drop-shadow(0 0 3px #FFD8AB) drop-shadow(0 0 7px #FFAB7D); }
+}
+@keyframes woi-goal-spark { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+    .study-timer-mini.goal-complete .goal-progress,
+    .study-timer-mini.goal-complete .goal-spark { animation: none; }
+    .woi-timer-ring .goal-progress { transition: none; }
+}
+.woi-goal-control { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:9px; font-size:12px; color:var(--muted); }
+.woi-goal-control input { width:58px; box-sizing:border-box; padding:4px 5px; border:1px solid var(--line); border-radius:6px; color:var(--text); background:#fff; font:inherit; text-align:center; }
+.woi-goal-message { font-size:12px; margin-top:4px; color:var(--muted); }
+.woi-goal-message.goal-complete { color:#B76B36; font-weight:600; }
+.today-ring.goal-complete { box-shadow:0 0 13px rgba(var(--woi-dynamic-rgb),.55); }
 .study-timer-mini:hover {
     background: rgba(255,255,255,0.15);
     border-radius: 10px;
@@ -2515,6 +2563,12 @@ SUPABASE 数据库表结构说明
             <div id="analytics-average-note" class="analytics-subnote">
                 7-day average: 0s/day
             </div>
+            <div class="woi-goal-control">
+                <label id="daily-study-goal-label" for="daily-study-goal">Daily goal</label>
+                <input id="daily-study-goal" type="number" min="1" max="1440" step="1" value="30" inputmode="numeric" onchange="saveDailyStudyGoal()">
+                <span id="daily-study-goal-unit">min</span>
+            </div>
+            <div id="daily-study-goal-message" class="woi-goal-message" aria-live="polite"></div>
         </div>
 
     </div>
@@ -2718,13 +2772,7 @@ SUPABASE 数据库表结构说明
         <button id="nav-lib" onclick="showPanel('lib')">🗃️ <span class="nav-text-lib">词库管理</span></button>
     </div>
 
-    <div class="stats-bar">
-        <div class="stat-box"><span class="stat-label-new">新词进度</span> <br><b id="stat-new">0/0</b></div>
-        <div class="stat-box"><span class="stat-label-rev">复习进度</span> <br><b id="stat-rev">0/0</b></div>
-        <div class="stat-box"><span class="stat-label-rel">再复习</span> <br><b id="stat-rel">0/0</b></div>
-    </div>
-
-    <div id="panel-learn" class="panel">
+        <div id="panel-learn" class="panel">
         <div class="card" id="quiz-card"></div>
         
         <div class="mobile-actions">
@@ -2835,17 +2883,7 @@ SUPABASE 数据库表结构说明
             </div>
 
             </details>
-            <details class="woi-section"><summary class="settings-title">⚙️ 目标与备份</summary>
-            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:10px;">
-                <div><span class="label-new">新词:</span> <input type="number" id="set-new" value="10" style="width:50px" onchange="saveDailyTargets()"></div>
-                <div><span class="label-rev">复习:</span> <input type="number" id="set-rev" value="20" style="width:50px" onchange="saveDailyTargets()"></div>
-                <div><span class="label-rel">再复习:</span> <input type="number" id="set-rel" value="30" style="width:50px" onchange="saveDailyTargets()"></div>
-            </div>
-            <button class="btn-action btn-primary btn-text-export" onclick="exportData()">备份 JSON</button>
-            <button class="btn-action btn-text-restore" onclick="document.getElementById('fileInput').click()">恢复备份</button>
-            <input type="file" id="fileInput" class="hidden" accept=".json" onchange="importData(event)">
-            </details>
-        </div>
+         </div>
     </div>
 
     <div id="panel-lib" class="panel hidden">
@@ -2878,6 +2916,11 @@ SUPABASE 数据库表结构说明
                     </thead>
                     <tbody id="lib-body"></tbody>
                 </table>
+            </div>
+            <div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;margin-top:10px;">
+                <button class="btn-action btn-text-export" onclick="exportData()">备份 JSON</button>
+                <button class="btn-action btn-text-restore" onclick="document.getElementById('fileInput').click()">恢复备份</button>
+                <input type="file" id="fileInput" class="hidden" accept=".json" onchange="importData(event)">
             </div>
         </div>
     </div>
@@ -3357,12 +3400,14 @@ function getImportCountUnit() {
 
     currentLang = lang;
     localStorage.setItem('lang', lang);
-    clearCurrentUserState();
+    clearCurrentUserState(true);
     await loadDailyLogFromCloud();
     await loadWords();
     await loadResources();
     await loadPrompt();
     updateLanguageUI();
+    renderGoalControls();
+    renderStudyTimer();
     prepareSession();
     renderQuiz();
 }
@@ -3384,9 +3429,6 @@ function getImportCountUnit() {
         document.querySelector('.nav-text-lib').textContent = t('navLib');
         
         // 更新统计标签
-        document.querySelector('.stat-label-new').textContent = t('statNew');
-        document.querySelector('.stat-label-rev').textContent = t('statRev');
-        document.querySelector('.stat-label-rel').textContent = t('statRel');
         
         // 更新按钮文字
         document.querySelector('.btn-text-next').textContent = t('btnNext');
@@ -3416,7 +3458,6 @@ function getImportCountUnit() {
         document.querySelector('.resource-title').textContent = t('resourceTitle');
         document.querySelector('.prompt-title').textContent = t('promptTitle');
         document.querySelector('.import-title').textContent = t('importTitle');
-        document.querySelector('.settings-title').textContent = t('settingsTitle');
         document.querySelector('.ai-api-title').textContent = t('aiApiTitle');
         document.querySelector('.lib-title').innerHTML = t('libTitle')
             + ' <button class="btn-action btn-danger btn-text-clear" onclick="clearAllData()" style="float:right; font-size:12px;">' + t('btnClear') + '</button>'
@@ -3439,9 +3480,6 @@ function getImportCountUnit() {
         document.querySelector('.th-action').textContent = t('thAction');
         
         // 更新设置标签
-        document.querySelector('.label-new').textContent = t('labelNew');
-        document.querySelector('.label-rev').textContent = t('labelRev');
-        document.querySelector('.label-rel').textContent = t('labelRel');
         
         // 更新确认对话框
         document.querySelector('.confirm-title').textContent = t('confirmTitle');
@@ -4113,14 +4151,12 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     function refreshDailyStatsUI() {
-        document.getElementById('set-new').value = settings.new;
-        document.getElementById('set-rev').value = settings.rev;
-        document.getElementById('set-rel').value = settings.rel;
+
         updateStats();
-        if (typeof renderStudyAnalytics === 'function') renderStudyAnalytics();
+        if (typeof renderDailyStudyProgress === 'function') renderDailyStudyProgress();
     }
 
-    function clearCurrentUserState() {
+    function clearCurrentUserState(preserveStudy=false) {
         cancelSentenceAutoNext();
         words = [];
         settings = { new: 10, rev: 20, rel: 30 };
@@ -4129,8 +4165,13 @@ Example Trans: 我想和你谈谈这个问题。`
         customPrompt = '';
         session = { queue: [], currentIndex: 0, phase: 'PREVIEW', lastInput: '' };
         sentenceSession = { items: [], index: 0, revealed: false, limit: null, viewed: 0 };
-        studyHistory = [];
-        if (typeof activeStudySession !== 'undefined') activeStudySession = null;
+        if (!preserveStudy) {
+            studyHistory = [];
+            activeStudySession = null;
+            dailyStudyGoalMinutes = 30;
+            if (studyTimerInterval) clearInterval(studyTimerInterval);
+            studyTimerInterval = null;
+        }
         refreshDailyStatsUI();
     }
 
@@ -4180,7 +4221,7 @@ Example Trans: 我想和你谈谈这个问题。`
     async function handleNext() {
         await commitPendingDeleteBeforeAction();
 
-        if (session.currentIndex >= session.queue.length) return;
+        if (!ensureLearningWord()) {renderQuiz();return;}
 
         // 新增：移动端跳过输入赋值（因为没有输入框）
         const isMobile = window.innerWidth <= 768;
@@ -4282,6 +4323,7 @@ Example Trans: 我想和你谈谈这个问题。`
 
         await syncWordToCloud(pending.word);
         save();
+        if(session.currentIndex>=session.queue.length)renderQuiz();
     }
 
     function undoPendingMobileDelete() {
@@ -4442,6 +4484,7 @@ async function syncWordToCloud(wordObj, lang = currentLang) {
 
 let activeStudySession = null;
 let studyTimerInterval = null;
+let dailyStudyGoalMinutes = 30;
 
 
 // 秒数 → 00:00:00
@@ -4477,77 +4520,101 @@ function formatStudyTime(totalSeconds) {
     return `${hours}h${minutes}m`;
 }
 
-// 更新计时器画面
-function updateStudyTimerDisplay() {
-
-    const button =
-        document.getElementById('study-timer-button');
-
-    if (!button || !activeStudySession) {
-        return;
-    }
-
-    const start =
-        new Date(activeStudySession.start_time).getTime();
-
-    const elapsed =
-        Math.floor(
-            (Date.now() - start) / 1000
-        );
-
-    button.textContent =
-        formatStudyTime(elapsed);
+// Daily goal is account-scoped on this browser, independent of language and legacy word quotas.
+function normalizeDailyStudyGoal(value) {
+    const n=Number(value);
+    return Number.isFinite(n) && n>=1 ? Math.min(1440,Math.max(1,Math.round(n))) : 30;
 }
-
-
-// 根据当前状态更新按钮
-function renderStudyTimer() {
-
-    const button =
-        document.getElementById('study-timer-button');
-
-    if (!button) return;
-    // 分析页右上角始终显示 Home
-    if (studyAnalyticsOpen) {
-    button.innerHTML = `
-    <svg class="home-icon"
-         viewBox="0 0 24 24"
-         aria-hidden="true">
-        <path d="M12 3L3 10.5V21H9V14H15V21H21V10.5L12 3Z"/>
-    </svg>
-`;
-    return;
+function dailyStudyGoalKey(){return 'woi.study.goal.minutes.'+(currentUser?.id||'guest');}
+function loadDailyStudyGoal(){
+    dailyStudyGoalMinutes=normalizeDailyStudyGoal(readWoiPreference(dailyStudyGoalKey())||30);
+    renderGoalControls();
 }
-
-
-    if (studyTimerInterval) {
-
-        clearInterval(studyTimerInterval);
-
-        studyTimerInterval = null;
-    }
-
-
-    // 正在学习
-    if (activeStudySession) {
-
-        updateStudyTimerDisplay();
-
-        studyTimerInterval =
-            setInterval(
-                updateStudyTimerDisplay,
-                1000
-            );
-
-    }
-
-    // 没有计时
-    else {
-
-        button.textContent = '▶';
-    }
+function saveDailyStudyGoal(){
+    const input=document.getElementById('daily-study-goal');
+    if(!input)return;
+    dailyStudyGoalMinutes=normalizeDailyStudyGoal(input.value);
+    try{localStorage.setItem(dailyStudyGoalKey(),String(dailyStudyGoalMinutes));}catch(e){console.warn('Study goal storage unavailable',e);}
+    renderGoalControls();
+    renderDailyStudyProgress();
 }
-
+function renderGoalControls(){
+    const input=document.getElementById('daily-study-goal');
+    if(input)input.value=String(dailyStudyGoalMinutes);
+    const label=document.getElementById('daily-study-goal-label');
+    if(label)label.textContent=getLanguageText({en:'Daily goal',ja:'毎日の目標',pt:'Meta diária',ko:'일일 목표',es:'Meta diaria'});
+    const unit=document.getElementById('daily-study-goal-unit');
+    if(unit)unit.textContent=getLanguageText({en:'min',ja:'分',pt:'min',ko:'분',es:'min'});
+}
+// Clip every session to today's local calendar boundaries and merge overlapping intervals.
+// Includes the running timer, manual records, and all languages without double-counting.
+function todayStudySeconds(history,active,nowMs=Date.now()){
+    const date=new Date(nowMs), dayStart=new Date(date.getFullYear(),date.getMonth(),date.getDate()).getTime();
+    const intervals=[];
+    for(const entry of [...(history||[]),...(active?[active]:[])]){
+        const start=new Date(entry.start_time).getTime();
+        if(!Number.isFinite(start))continue;
+        const rawEnd=entry.end_time?new Date(entry.end_time).getTime():(entry===active?nowMs:start+Math.max(0,Number(entry.duration_seconds)||0)*1000);
+        if(!Number.isFinite(rawEnd))continue;
+        const a=Math.max(start,dayStart),b=Math.min(rawEnd,nowMs);
+        if(b>a)intervals.push([a,b]);
+    }
+    intervals.sort((a,b)=>a[0]-b[0]);
+    let total=0,start=0,end=0;
+    for(const [a,b] of intervals){
+        if(a>end){total+=end-start;start=a;end=b;}
+        else end=Math.max(end,b);
+    }
+    return Math.max(0,Math.floor((total+end-start)/1000));
+}
+function getDailyStudyProgress(history,active,goal,nowMs=Date.now()){
+    const seconds=todayStudySeconds(history,active,nowMs),target=normalizeDailyStudyGoal(goal)*60;
+    return {seconds,target,ratio:Math.min(1,seconds/target),complete:seconds>=target,remaining:Math.max(0,target-seconds)};
+}
+function renderDailyStudyProgress(){
+    const p=getDailyStudyProgress(studyHistory,activeStudySession,dailyStudyGoalMinutes);
+    const button=document.getElementById('study-timer-button');
+    if(button&&!studyAnalyticsOpen){
+        const circle=button.querySelector('.goal-progress');
+        if(circle)circle.setAttribute('stroke-dashoffset',String(100*(1-p.ratio)));
+        button.classList.toggle('goal-complete',p.complete);
+        const action=getLanguageText(activeStudySession?{en:'Stop timer',ja:'計時を終了',pt:'Parar',ko:'타이머 종료',es:'Detener'}:{en:'Start timer',ja:'計時を開始',pt:'Iniciar',ko:'타이머 시작',es:'Iniciar'});
+        const desc=action+' · '+formatStudyTime(p.seconds)+' / '+dailyStudyGoalMinutes+' min';
+        button.setAttribute('aria-label',desc);button.title=desc;
+    }
+    const today=document.getElementById('study-today');
+    if(today)today.textContent=formatAnalyticsTime(p.seconds);
+    const ring=document.getElementById('today-ring');
+    if(ring){ring.style.setProperty('--ring',p.ratio*360+'deg');ring.classList.toggle('goal-complete',p.complete);}
+    const message=document.getElementById('daily-study-goal-message');
+    if(message){
+        const remain=Math.ceil(p.remaining/60);
+        const content=p.complete?getLanguageText({en:'Goal reached ✧',ja:'今日の目標達成 ✧',pt:'Meta alcançada ✧',ko:'오늘의 목표 달성 ✧',es:'Meta alcanzada ✧'}):getLanguageText({en:remain+' min to go',ja:'あと '+remain+' 分',pt:'Faltam '+remain+' min',ko:remain+'분 남음',es:'Faltan '+remain+' min'});
+        if(message.textContent!==content)message.textContent=content;
+        message.classList.toggle('goal-complete',p.complete);
+    }
+    if(studyAnalyticsOpen){
+        const note=document.getElementById('analytics-today-note');
+        if(note)note.textContent=getLanguageText({en:formatAnalyticsTime(p.seconds)+' studied today',ja:'今日 '+formatAnalyticsTime(p.seconds)+' 学習',pt:formatAnalyticsTime(p.seconds)+' estudados hoje',ko:'오늘 '+formatAnalyticsTime(p.seconds)+' 학습',es:formatAnalyticsTime(p.seconds)+' estudiados hoy'});
+    }
+    return p;
+}
+function updateStudyTimerDisplay(){renderDailyStudyProgress();}
+function renderStudyTimer(){
+    const button=document.getElementById('study-timer-button');
+    if(!button)return;
+    if(studyAnalyticsOpen){
+        button.classList.remove('goal-complete');
+        button.innerHTML='<svg class="home-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L3 10.5V21H9V14H15V21H21V10.5L12 3Z"/></svg>';
+        button.setAttribute('aria-label',getLanguageText({en:'Back to home',ja:'ホームに戻る',pt:'Voltar',ko:'홈으로',es:'Volver'}));button.title=button.getAttribute('aria-label');
+    }else{
+        const shape=activeStudySession?'<rect x="16" y="14" width="3" height="12" rx="1" fill="white"/><rect x="22" y="14" width="3" height="12" rx="1" fill="white"/>':'<path d="M16 13L26 20L16 27Z" fill="white"/>';
+        button.innerHTML='<svg class="woi-timer-ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="goal-track" cx="20" cy="20" r="15.5" fill="none" stroke-width="2.5"/><circle class="goal-progress" cx="20" cy="20" r="15.5" fill="none" stroke-width="2.5" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="100" stroke-linecap="round" transform="rotate(-90 20 20)"/>'+shape+'<path class="goal-spark" d="M32 2L33.1 5L36 6.1L33.1 7.2L32 10L30.9 7.2L28 6.1L30.9 5Z" fill="#FFF1CD"/></svg>';
+    }
+    updateStudyTimerDisplay();
+    if(studyTimerInterval)clearInterval(studyTimerInterval);
+    studyTimerInterval=currentUser?setInterval(updateStudyTimerDisplay,1000):null;
+}
 
 // 页面打开时查询有没有正在计时
 async function loadActiveStudySession() {
@@ -4626,8 +4693,10 @@ async function stopStudyTimer() {
         Math.round((endTime.getTime() - new Date(session.start_time).getTime()) / 1000)
     );
 
-    // optimistic UI：点击后立刻恢复 ▶，不等待网络
-    activeStudySession = null;
+    // Keep the just-completed interval in the progress ring while saving it.
+    const optimisticCompleted={...session,end_time:endTime.toISOString(),duration_seconds:durationSeconds};
+    studyHistory=studyHistory.filter(x=>x.id!==session.id).concat(optimisticCompleted);
+    activeStudySession=null;
     renderStudyTimer();
 
     try {
@@ -4646,7 +4715,8 @@ async function stopStudyTimer() {
     } catch (e) {
         console.error('停止计时失败:', e);
 
-        // 以云端真实状态为准；若停止失败且云端仍在计时，会自动恢复
+        // Roll back the optimistic history entry before recovering the cloud timer.
+        studyHistory=studyHistory.filter(x=>x.id!==session.id);
         await loadActiveStudySession();
         renderStudyTimer();
         alert('Stop timer failed: ' + e.message);
@@ -4726,29 +4796,9 @@ function openStudyAnalytics() {
     }
 
 
-    // 右上角变成房子
-    const button =
-        document.getElementById('study-timer-button');
-
-    if (button) {
-        button.innerHTML = `
-        <svg class="home-icon"
-             viewBox="0 0 24 24"
-             aria-hidden="true">
-            <path d="M12 3L3 10.5V21H9V14H15V21H21V10.5L12 3Z"/>
-        </svg>
-    `;
-
-
-        button.setAttribute(
-            'aria-label',
-            currentLang === 'ja'
-                ? 'ホームに戻る'
-                : 'Back to home'
-        );
-    }
-
-loadStudyHistory();
+    renderGoalControls();
+    renderStudyTimer();
+    loadStudyHistory();
 }
 
 
@@ -4854,12 +4904,7 @@ function setupStudyTimerGestures() {
                     return;
                 }
 
-                // 主页：如果正在计时，先结束
-                if (activeStudySession) {
-                    await stopStudyTimer();
-                }
-
-                // 然后进入分析
+                // Opening analytics must not interrupt a running timer.
                 openStudyAnalytics();
 
             } finally {
@@ -4886,8 +4931,9 @@ function setupStudyTimerGestures() {
             return;
         }
 
-        // 分析页单击不做任何事
+        // The home icon returns to the current study page.
         if (studyAnalyticsOpen) {
+            closeStudyAnalytics();
             return;
         }
 
@@ -4920,7 +4966,7 @@ async function loadStudyHistory() {
         renderStudyAnalytics();
     } catch (error) {
         console.error('Load study history failed:', error);
-        studyHistory = [];
+        // Keep the latest known history if a refresh fails.
         renderStudyAnalytics();
     }
 }
@@ -5020,8 +5066,7 @@ function renderStudyAnalytics() {
         );
 
 
-    const todaySeconds =
-        sumStudySeconds(todaySessions);
+    const todaySeconds = todayStudySeconds(studyHistory,activeStudySession,now.getTime());
 
     const sevenSeconds =
         sumStudySeconds(sevenDaySessions);
@@ -5150,30 +5195,7 @@ function renderStudyAnalytics() {
     }
 
 
-    // ---------- 环形进度 ----------
-
-    // 暂时把“7日平均”作为今天的比较基准。
-    // 达到平均值 = 一整圈。
-
-    let ratio = 0;
-
-    if (sevenAvg > 0) {
-        ratio = Math.min(
-            todaySeconds / sevenAvg,
-            1
-        );
-    }
-
-    const ring =
-        document.getElementById('today-ring');
-
-        if (ring) {
-        ring.style.setProperty(
-            '--ring',
-            `${ratio * 360}deg`
-        );
-    }
-
+    renderDailyStudyProgress();
     renderStudyHistory();
     renderStudyChart();
 }
@@ -6668,7 +6690,10 @@ async function saveManualStudySession() {
         
         // 3. 加载词库、资源、提示词
         await Promise.all([loadWords(),loadResources(),loadPrompt()]);
+        loadDailyStudyGoal();
         await loadActiveStudySession();
+        await loadStudyHistory();
+        renderStudyTimer();
         setupStudyTimerGestures();
         setupStudyAnalyticsControls();
 
@@ -6677,12 +6702,10 @@ async function saveManualStudySession() {
         renderApiConfigForm();
         setupAIControls();
         
-        document.getElementById('set-new').value = settings.new;
-        document.getElementById('set-rev').value = settings.rev;
-        document.getElementById('set-rel').value = settings.rel;
+
         updateStats(); 
         
-        // 4. 最后生成背诵队列（此时 dailyLog 已是最新）
+        // Generate the unrestricted learning queue by completed study count.
         prepareSession(); 
         renderQuiz(); 
     }
@@ -6792,15 +6815,11 @@ async function saveManualStudySession() {
 
     function renderQuiz() {
         const container = document.getElementById('quiz-card');
-        if (session.currentIndex >= session.queue.length) {
-            container.innerHTML = `<div style="text-align:center">
-                <h2>${t('completed')}</h2>
-                <p style="color:var(--muted); margin:12px 0 18px;">${getLanguageText({ en: 'Want to read just a few more sentences?', ja: 'もう少しだけ、文を読んでみませんか？', pt: 'Quer ler mais algumas frases?', ko: '문장을 조금 더 읽어 볼까요?', es: '¿Quieres leer algunas frases más?' })}</p>
-                <button class="btn-action btn-primary" onclick="startSentenceMode(5)">${getLanguageText({ en: 'Read 5 more →', ja: 'さらに5文読む →', pt: 'Ler mais 5 →', ko: '5개 더 읽기 →', es: 'Leer 5 más →' })}</button>
-            </div>`;
+        const word=ensureLearningWord();
+        if(!word){
+            container.innerHTML='<div style="text-align:center;color:var(--muted);padding:18px">'+getLanguageText({en:'No words to study. Import some words first.',ja:'学習できる単語がありません。単語をインポートしてください。',pt:'Sem palavras para estudar.',ko:'학습할 단어가 없습니다.',es:'No hay palabras para estudiar.'})+'</div>';
             return;
         }
-        const word = session.queue[session.currentIndex];
 
         // 与刷句子模式共用 verbPathMemoryCache：后台预计算 N+1 ~ N+6
         prefetchUpcomingLearningVerbs();
@@ -6892,12 +6911,24 @@ async function saveManualStudySession() {
     });
 
     // --- 业务功能函数 (导入/导出/库管理) ---
-    function prepareSession() {
-        const now = Date.now();
-        const news = words.filter(w => !w.deleted && w.status === 'new').slice(0, Math.max(0, settings.new - dailyLog.new));
-        const revs = words.filter(w => !w.deleted && w.status === 'review' && w.nextTime <= now).slice(0, Math.max(0, settings.rev - dailyLog.rev));
-        const rels = words.filter(w => !w.deleted && w.status === 'relearn' && w.nextTime <= now).slice(0, Math.max(0, settings.rel - dailyLog.rel));
-        session.queue = [...news, ...revs, ...rels];
+    // Legacy review_count excludes the first completed study. Derive total completions
+    // from status + count, preserving every existing database record.
+    function completedStudyCount(w){
+        if(!w||w.status==='new'||!w.status)return 0;
+        if(w.status==='review')return 1;
+        const n=Number(w.count??w.review_count);
+        return 1+Math.max(0,Number.isFinite(n)?Math.floor(n):0);
+    }
+    function buildLearningQueue(list){
+        return shuffleArray(list.filter(w=>!w.deleted)).sort((a,b)=>completedStudyCount(a)-completedStudyCount(b));
+    }
+    function prepareSession(){
+        session={queue:buildLearningQueue(words),currentIndex:0,phase:'PREVIEW',lastInput:''};
+    }
+    function ensureLearningWord(){
+        while(session.currentIndex<session.queue.length&&session.queue[session.currentIndex].deleted)session.currentIndex++;
+        if(session.currentIndex>=session.queue.length&&!pendingMobileDelete&&words.some(w=>!w.deleted))prepareSession();
+        return session.queue[session.currentIndex]||null;
     }
 
     const japaneseGrammar = window.WoiJapaneseGrammar;
@@ -8112,7 +8143,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         const pool = [];
 
         for (
-            const w of words.filter(x => !x.deleted)
+            const w of words.filter(x => !x.deleted && completedStudyCount(x)>=1)
         ) {
 
             // 原句
@@ -8281,8 +8312,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             limit: limit,
             viewed: 0
         };
-        showPanel('sentences');
-        renderSentence();
+        showPanel('sentences',true);
     }
 
     function getPreferredJapaneseVoice() {
@@ -8750,7 +8780,7 @@ const item = sentenceSession.items[sentenceSession.index];
         renderSentence(true);
     }
 
-    function showPanel(p) { 
+    function showPanel(p,preserveSentenceRound=false) { 
         cancelSentenceAutoNext();
         // 切换页面时取消待执行的语音定时器 + 立即停止当前语音
         if (learningSpeechTimer) {
@@ -8765,7 +8795,8 @@ const item = sentenceSession.items[sentenceSession.index];
         document.getElementById(`nav-${p}`).classList.add('active'); 
         if(p==='lib') renderLib();
         if(p==='add') renderApiConfigForm(); 
-        if(p==='sentences' && sentenceSession.items.length === 0) {
+        if(p==='learn')renderQuiz();
+        if(p==='sentences' && !preserveSentenceRound) {
             const pool = shuffleArray(buildSentencePool());
             sentenceSession = { items: pool, index: 0, revealed: false, limit: null, viewed: 0 };
             renderSentence();
@@ -8774,11 +8805,8 @@ const item = sentenceSession.items[sentenceSession.index];
         }
     }
 
-    function updateStats() { 
-        document.getElementById('stat-new').innerText = `${dailyLog.new}/${settings.new}`; 
-        document.getElementById('stat-rev').innerText = `${dailyLog.rev}/${settings.rev}`; 
-        document.getElementById('stat-rel').innerText = `${dailyLog.rel}/${settings.rel}`; 
-    }
+    // Legacy word totals are retained for historical statistics only; not daily targets.
+    function updateStats(){renderDailyStudyProgress();}
     
     async function syncDailyLogToCloud() {
     try {
@@ -8839,17 +8867,6 @@ const item = sentenceSession.items[sentenceSession.index];
 }
 
 
-    async function saveDailyTargets() {
-    settings.new = parseInt(document.getElementById('set-new').value, 10) || 0;
-    settings.rev = parseInt(document.getElementById('set-rev').value, 10) || 0;
-    settings.rel = parseInt(document.getElementById('set-rel').value, 10) || 0;
-    dailyLog.date = new Date().toLocaleDateString();
-    refreshDailyStatsUI();
-    await syncDailyLogToCloud();
-    await loadDailyLogFromCloud();
-}
-
-
     async function incrementDailyStat(stat) {
     const today = new Date().toLocaleDateString();
     const { data, error } = await sb.rpc('increment_daily_stat', {
@@ -8883,6 +8900,7 @@ const item = sentenceSession.items[sentenceSession.index];
 
     async function finishWord() {
         const w = session.queue[session.currentIndex];
+        if(!w||w.deleted)return;
         const now = Date.now();
         let stat = 'rel';
 
@@ -8897,7 +8915,7 @@ const item = sentenceSession.items[sentenceSession.index];
             stat = 'rev';
         } else {
             w.count++;
-            w.nextTime = now + (Math.pow(2, w.count) * 86400000);
+            w.nextTime = now + (Math.pow(2, Math.min(7,w.count)) * 86400000);
             if (w.count >= 7) w.status = 'mastered';
             stat = 'rel';
         }
