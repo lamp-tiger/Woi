@@ -3830,9 +3830,9 @@ function getImportCountUnit() {
     function buildAIImportPrompt(userPrompt,userText,lang=currentLang,mode='copy'){
     const criteria=fixJapanesePrompt(userPrompt,lang);
     const source=cleanTranscriptForAI(userText);
-    const scope='请认真从全文筛选符合用户水平的难词、固定搭配和语法，不要只检查开头。只要全文中存在符合标准的项目就输出，不凑数，不因为文本长、口语化或转写噪声就判定没有难点。保留原句完整内容和中文翻译；不要将转写错误当作正常词汇。';
+    const scope='请逐段逐句扫描全文，分别检查难词、固定搭配和语法，三类都符合时都要提取；不能只选少量代表性项目，不要只检查开头。除非用户明确给出数量上限，否则收集全部超出用户水平、值得学习的不同项目，不凑数，不因文本长、口语化或转写噪声就判定没有难点。保留完整原句和中文翻译；不要将转写错误当作正常词汇。'+(lang==='ja'?' 对日语尤其检查复合词、惯用表达、口语缩略、敬语、助动词和复合语法；按用户指定的JLPT水平判断，词汇及文法均需独立检查。':'');
     if(mode==='api'){
-        const format='【直接 API 调用的唯一输出协议】用户提示词中的筛选标准、学习水平、数量要求和内容要求继续有效，但编号、Markdown、独立动词附录等排版要求以本协议为准。仅输出紧凑的合法 JSON，根对象为 {"items":[...]}。每个 item 必须包含五个非空字符串：word（含用户要求的假名、变形、词性等）、origJP（完整原句）、genJP（完整例句）、origCN（原句翻译）、genCN（例句翻译）。'+(lang==='ja'?'每个 item 还需有自己的 verbs 数组，只提取该条原句和例句实际出现的动词（不是全文的动词）。每条包含 surface_form（去掉振假名后的实际形式）、dictionary_form、reading（辞书形假名）、source（orig 或 gen）。不要重复记录，不将形容词纳入动词数组。无动词用 []。原句、例句和词条按用户要求标注假名。':'')+'如果且仅如果认真检查全文后确实没有符合标准的项目，输出 {"items":[]}，不要输出“无”或其他文本。每完成一个 item 再开始下一个，不输出分析、Markdown 或额外附录。';
+        const format='【直接 API 调用的唯一输出协议】用户提示词中的筛选标准、学习水平、数量要求和内容要求继续有效，但编号、Markdown、独立动词附录等排版要求以本协议为准。仅输出紧凑的合法 JSON，根对象为 {"items":[...]}。每个 item 必须包含五个非空字符串：word（仅词汇、固定搭配或语法本身及用户要求的假名、变形、词性等；绝对不包含①②③、1.、2.等编号）、origJP（完整原句）、genJP（完整例句）、origCN（原句翻译）、genCN（例句翻译）。'+(lang==='ja'?'每个 item 还需有自己的 verbs 数组，只提取该条原句和例句实际出现的动词（不是全文的动词）。每条包含 surface_form（去掉振假名后的实际形式）、dictionary_form、reading（辞书形假名）、source（orig 或 gen）。不要重复记录，不将形容词纳入动词数组。无动词用 []。原句、例句和词条按用户要求标注假名。':'')+'如果且仅如果认真检查全文后确实没有符合标准的项目，输出 {"items":[]}，不要输出“无”或其他文本。每完成一个 item 再开始下一个，不输出分析、Markdown 或额外附录。';
         return criteria+'\n\n'+scope+'\n\n'+format+'\n\n【待整理原文】\n'+source+'\n【原文结束】\n请按上面的 API JSON 协议完成提取。';
     }
     return criteria+'\n\n'+scope+'\n仅输出词条及必要的动词JSON，不输出分析过程。按提示词的数量上限筛选，不凑数，保留原句、例句及中文翻译。每条词汇必须单独用①、②等编号开头，随后四行分别为 Original:、Example:、Original Trans:、Example Trans:（日语也可使用原文：、例文：、原文訳：、例文訳：）。每个字段必须非空；不要使用表格，词条不要使用JSON。'+(lang==='ja'?' 动词JSON使用 surface_form、dictionary_form、reading、source（orig/gen），仅提取所选词条原句及例句中的动词，不要重复原句。':'')+'\n\n下面是需要整理的文本：\n'+source;
@@ -3860,7 +3860,12 @@ function getImportCountUnit() {
     function importSourceKey(text){
     return stripJapaneseFurigana(String(text||'')).replace(/\(([ぁ-んァ-ヶー\s]+)\)/g,'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 }
+    function stripImportNumber(word){
+    // Strip list numbering only, not legitimate numeric vocabulary such as 3億円 or 1.5倍.
+    return String(word||'').trim().replace(/^(?:(?:[①-⑳㉑-㉟㊱-㊿]\s*|[0-9０-９]{1,4}\\?[.)、．：:]\s+|[（(][0-9０-９]{1,4}[）)]\s+))+/u,'').trim();
+}
     function importTermKey(word,lang){
+    word=stripImportNumber(word);
     if(lang!=='ja')return normalizeWordKey(word);
     const raw=String(word||'').replace(/〔[^〕]*〕/g,'').replace(/(?:[（(](?:名[詞词]|動[詞词]|动词|副[詞词]|形容[詞词]|外来[語语]|文法|固定搭配|[いな]形容[詞词]|連体[詞词])[）)])+/g,'');
     return normalizeWordKey(stripJapaneseFurigana(raw).replace(/\(([ぁ-んァ-ヶー\s]+)\)/g,''));
@@ -3881,13 +3886,13 @@ function getImportCountUnit() {
     return total;
 }
     async function extractImportSegments({source,prompt,lang,config,previous,onProgress,onUsage,isCurrent}){
-    const chunks=splitAITranscript(source,lang),rows=[],usage={},issues=[],done=[];
+    const chunks=splitAITranscript(source,lang),rows=[],usage={},issues=[],done=[],segmentCounts=[];
     let processed=0,requests=0,empty=0,failed=0,sourceWarnings=0,duplicates=0,invalid=0;
     const seen=new Map();
     for(let i=0;i<chunks.length;i++){
         if(!isCurrent())throw Error('Language changed. Please try again.');
         onProgress(i+1,chunks.length,rows.length);
-        const request=buildAIImportPrompt(prompt,chunks[i],lang,'api')+(chunks.length>1?'\n这是完整文章的第 '+(i+1)+' / '+chunks.length+' 段。仅依据当前段独立筛选，数量要求按本段执行。保留完整固定搭配（例如「繰り上げ返済」），不要拆成孤立单词，不要用原文中未出现的近义词替代原词。以实际出现的完整原句为依据，不补造原句。':'\n保留原文中的完整固定搭配，不用未出现的近义词替代原词。');
+        const request=buildAIImportPrompt(prompt,chunks[i],lang,'api')+(chunks.length>1?'\n这是完整文章的第 '+(i+1)+' / '+chunks.length+' 段。仅依据当前段独立筛选，只有用户明确给出数量上限时才按本段执行；否则不要只挑代表词，应分别检查词汇、固定搭配与文法并尽量覆盖全部符合难度的项目。长段若只找到0-2项，请在作答前再次检查有无遗漏（不是要求凑数）。word 字段绝不能包含序号。保留完整固定搭配（例如「繰り上げ返済」），不要拆成孤立单词，不要用原文中未出现的近义词替代原词。以实际出现的完整原句为依据，不补造原句。':'\n保留原文中的完整固定搭配，不用未出现的近义词替代原词。word 字段绝不能包含序号。');
         let result=previous?.[i],reused=!!result&&result.request===request;
         if(!reused){
             try{
@@ -3896,19 +3901,24 @@ function getImportCountUnit() {
                 const responseUsage=lastAIUsage;
                 mergeImportUsage(usage,responseUsage);onUsage({...usage});
                 const parsed=parseAIImportWords(content);
+                const validCount=parsed.filter(validImportWord).length;
+                const sparse=lang==='ja'&&chunks[i].trim().length>=1000&&validCount<=2;
                 const truncated=!!parsed.importWarning||wasOutputTruncated(responseUsage);
                 const explicitEmpty=isExplicitEmptyImport(content)&&!truncated;
-                result={request,content,parsed,truncated,explicitEmpty};
+                result={request,content,parsed,truncated,explicitEmpty,sparse};
                 // Cache only successful, nonempty, complete extraction. Empty or incomplete outputs may improve on a manual retry.
-                if(!truncated&&!explicitEmpty&&parsed.some(validImportWord)&&parsed.every(validImportWord))done[i]=result;
+                if(!truncated&&!explicitEmpty&&!sparse&&parsed.some(validImportWord)&&parsed.every(validImportWord))done[i]=result;
             }catch(e){
                 mergeImportUsage(usage,lastAIUsage);onUsage({...usage});
-                failed++;issues.push({segment:i+1,type:'failed',detail:aiFailure(e,config)});
+                failed++;segmentCounts.push({segment:i+1,chars:chunks[i].trim().length,valid:0,added:0,failed:true});issues.push({segment:i+1,type:'failed',detail:aiFailure(e,config)});
                 break;
             }
         }else{done[i]=result;}
         if(!isCurrent())throw Error('Language changed. Please try again.');
         processed++;
+        const validCount=result.parsed.filter(validImportWord).length;
+        const segmentCount={segment:i+1,chars:chunks[i].trim().length,valid:validCount,added:0};segmentCounts.push(segmentCount);
+        if(result.sparse&&!result.explicitEmpty)issues.push({segment:i+1,type:'sparse'});
         if(result.explicitEmpty){empty++;issues.push({segment:i+1,type:'empty'});continue;}
         if(result.truncated)issues.push({segment:i+1,type:'truncated'});
         if(!result.parsed.some(validImportWord)){issues.push({segment:i+1,type:'unreadable'});if(!result.parsed.length)invalid++;}
@@ -3923,19 +3933,20 @@ function getImportCountUnit() {
                 if(rows[j].sourceReview&&!checked.sourceReview)rows[j]=checked;
                 continue;
             }
-            seen.set(key,rows.length);rows.push(checked);
+            seen.set(key,rows.length);rows.push(checked);segmentCount.added++;
         }
     }
     sourceWarnings=rows.filter(w=>w.sourceReview).length;
-    return {rows,usage,done,issues,stats:{segments:chunks.length,processed,requests,empty,failed,duplicates,invalid,sourceWarnings}};
+    return {rows,usage,done,issues,stats:{segments:chunks.length,processed,requests,empty,failed,duplicates,invalid,sourceWarnings,segmentCounts}};
 }
     function importBatchSummary(meta,lang){
     if(!meta)return '';
     const {stats:x,issues}=meta;
     const ja=lang==='ja';
     let summary=ja?`分割処理：${x.processed}/${x.segments} · API：${x.requests}回 · 段間重複：${x.duplicates} · 不完全：${x.invalid}`:`Segments: ${x.processed}/${x.segments} · API calls: ${x.requests} · Cross-segment duplicates: ${x.duplicates} · Incomplete: ${x.invalid}`;
+    if(Array.isArray(x.segmentCounts)&&x.segmentCounts.length){summary+='\n'+(ja?'各区間（抽出→新規候補）：':'Per segment (extracted → unique candidates): ')+x.segmentCounts.map(v=>v.segment+': '+v.valid+'→'+v.added).join(' · ');}
     if(x.sourceWarnings)summary+='\n⚠ '+(ja?`原文・語句の照合要確認：${x.sourceWarnings}件（プレビューで確認）`:`Source or term requires review: ${x.sourceWarnings} (see preview).`);
-    const types={empty:ja?'0件':'0 items',truncated:ja?'出力が途中で終了':'output truncated',unreadable:ja?'読み取り不可':'unreadable',failed:ja?'通信失敗':'request failed'};
+    const types={sparse:ja?'抽出少数・要確認':'few extracted items; review',empty:ja?'0件':'0 items',truncated:ja?'出力が途中で終了':'output truncated',unreadable:ja?'読み取り不可':'unreadable',failed:ja?'通信失敗':'request failed'};
     if(issues.length)summary+='\n⚠ '+issues.map(x=>(ja?'区間':'Segment ')+x.segment+'：'+types[x.type]+(x.detail?' ('+x.detail+')':'')).join(' · ');
     if(x.processed<x.segments)summary+='\n⚠ '+(ja?'未処理区間があります。元の文章から再実行してください。':'Some segments were not processed. Restore the source and retry manually.');
     return summary;
@@ -7854,7 +7865,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         const extracted = extractWoiVerbJSON(normalizedText);
         const cleanedText = extracted.cleanText.replace(/[\u200B\uFEFF]/g, '').trim();
         const parsedWords = [];
-        const newWord = word => ({id: woiUUID(), status: 'new', deleted: false, count: 0, nextTime: Date.now(), verbData: [], word});
+        const newWord = word => ({id: woiUUID(), status: 'new', deleted: false, count: 0, nextTime: Date.now(), verbData: [], word:stripImportNumber(word)});
         const fields = [
             ['origCN', /^(?:原[句文]\s*(?:的|の)?\s*(?:中文翻[译譯訳]|翻[译譯訳]|译文|譯文|訳|中文)|original(?:\s+sentence)?\s*(?:trans(?:lation)?\.?|chinese|cn))$/i],
             ['genCN', /^(?:例[句文]\s*(?:的|の)?\s*(?:中文翻[译譯訳]|翻[译譯訳]|译文|譯文|訳|中文)|example(?:\s+sentence)?\s*(?:trans(?:lation)?\.?|chinese|cn))$/i],
@@ -7891,9 +7902,9 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         const sourceText=document.getElementById('import-area').value;
         if(candidate===null&&isExplicitEmptyImport(sourceText)){pendingImportWords=[];pendingImportLang=null;setAIStatus(lang==='ja'?'抽出結果は0件です。保存する項目はありません。':'The extraction result contains 0 items. Nothing to save.');return;}
         const raw=candidate || parseAIImportWords(sourceText);
-        const existing=new Set(words.filter(w=>!w.deleted).map(w=>normalizeWordKey(w.word)));
+        const existing=new Set(words.filter(w=>!w.deleted).map(w=>normalizeWordKey(stripImportNumber(w.word))));
         let duplicate=0,invalid=0,overflow=0;const accepted=[];
-        for(const w of raw){if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
+        for(const original of raw){const w={...original,word:stripImportNumber(original.word)};if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
         pendingImportWords=accepted;pendingImportLang=lang;
         let summary=accepted.length||duplicate||invalid||overflow ? (currentLang==='ja'?`新規：${accepted.length} · 重複：${duplicate} · 不完全：${invalid}${overflow?' · 上限超過：'+overflow:''}`:`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`) : (currentLang==='ja'?'読み取れる項目がありません。':'No items recognized.');
         if(raw.importWarning){
