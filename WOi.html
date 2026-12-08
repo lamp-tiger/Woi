@@ -200,6 +200,8 @@
     box-shadow: 0 0 0 3px rgba(var(--woi-dynamic-rgb), 0.12);
 }
 
+/* Disable double-tap zoom on the auto-advance control. */
+.sentence-auto-next { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 /* 鼠标经过 */
 .sentence-auto-toggle:hover {
     border-color: #c8cdd6;
@@ -4134,7 +4136,12 @@ Example Trans: 我想和你谈谈这个问题。`
     let sentenceSession = { items: [], index: 0, revealed: false, limit: null, viewed: 0 };
     function readWoiPreference(k){try{return localStorage.getItem(k);}catch(e){return null;}}
     let sentenceAutoSpeak = readWoiPreference('woi.sentence.autoSpeak') !== 'false';
-    let sentenceAutoNext = readWoiPreference('woi.sentence.autoNext') === 'true';
+    // 0 = off, 1 = read once then advance, 2 = read twice then advance.
+    const savedSentenceAutoMode=readWoiPreference('woi.sentence.autoNextMode');
+    let sentenceAutoNextMode=savedSentenceAutoMode==='2'?2:savedSentenceAutoMode==='1'?1:savedSentenceAutoMode==='0'?0:readWoiPreference('woi.sentence.autoNext')==='true'?1:0;
+    let sentenceAutoTapTimer=null;
+    let sentenceRepeatTimer=null;
+    let sentenceSpeakStartTimer=null;
     let sentenceAutoNextTimer = null;
     let sentenceAutoGeneration = 0;
     let sentenceSpeechRate = 0.9;
@@ -8564,19 +8571,10 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     let speechGeneration = 0;
 
     function stopAllSpeech() {
-
-        if (sentenceAutoNextTimer) {
-            clearTimeout(sentenceAutoNextTimer);
-            sentenceAutoNextTimer = null;
-        }
-        sentenceAutoGeneration++;
-
-        // 让所有旧的连续朗读失效
+        cancelSentenceAutoGesture();
+        cancelSentenceAutoNext();
         speechGeneration++;
-
-        if ('speechSynthesis' in window) {
-            speechSynthesis.cancel();
-        }
+        if('speechSynthesis' in window)speechSynthesis.cancel();
     }
 
     function speakTextSequence(texts) {
@@ -8666,99 +8664,123 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
 
     function getSentenceAutoToken() {
-        return {
-            generation: sentenceAutoGeneration,
-            index: sentenceSession.index
-        };
+        return {generation:sentenceAutoGeneration,index:sentenceSession.index,mode:sentenceAutoNextMode};
     }
-
-    function isCurrentSentenceAutoToken(token) {
-        return !!token
-            && token.generation === sentenceAutoGeneration
-            && token.index === sentenceSession.index
-            && sentenceAutoNext
-            && isSentencePanelVisible();
+    function isCurrentSentenceToken(token){
+        return !!token&&token.generation===sentenceAutoGeneration&&token.index===sentenceSession.index&&isSentencePanelVisible();
     }
-
-    function cancelSentenceAutoNext() {
-        if (sentenceAutoNextTimer) {
-            clearTimeout(sentenceAutoNextTimer);
-            sentenceAutoNextTimer = null;
+    function isCurrentSentenceAutoToken(token){
+        return isCurrentSentenceToken(token)&&sentenceAutoNextMode>0&&token.mode===sentenceAutoNextMode;
+    }
+    function cancelSentenceAutoGesture(){
+        if(sentenceAutoTapTimer!==null)clearTimeout(sentenceAutoTapTimer);
+        sentenceAutoTapTimer=null;
+    }
+    function cancelSentenceAutoNext(){
+        for(const timer of [sentenceAutoNextTimer,sentenceRepeatTimer,sentenceSpeakStartTimer]){
+            if(timer!==null)clearTimeout(timer);
         }
+        sentenceAutoNextTimer=null;sentenceRepeatTimer=null;sentenceSpeakStartTimer=null;
         sentenceAutoGeneration++;
     }
-
-    function estimateSentenceReadingMs(text) {
-        const clean = (text || '').trim();
-        const length = clean.length;
-        const rate = Math.max(0.5, Number(sentenceSpeechRate) || 1);
-        const perChar = currentLang === 'en' || currentLang === 'pt' || currentLang === 'es' ? 90 : 180;
-        return Math.max(2500, Math.min(18000, (length * perChar) / rate));
-    }
-
-    function scheduleSentenceAutoNext(delayMs, token) {
-        if (!sentenceAutoNext || !isCurrentSentenceAutoToken(token)) return;
-
-        if (sentenceAutoNextTimer) clearTimeout(sentenceAutoNextTimer);
-        sentenceAutoNextTimer = setTimeout(() => {
-            sentenceAutoNextTimer = null;
-            if (!isCurrentSentenceAutoToken(token)) return;
+    function scheduleSentenceAutoNext(delayMs,token){
+        if(!isCurrentSentenceAutoToken(token))return;
+        if(sentenceAutoNextTimer!==null)clearTimeout(sentenceAutoNextTimer);
+        sentenceAutoNextTimer=setTimeout(()=>{
+            sentenceAutoNextTimer=null;
+            if(!isCurrentSentenceAutoToken(token)||sentenceAutoTapTimer!==null)return;
             nextSentence(false);
-        }, delayMs);
+        },delayMs);
     }
-
-    function speakCurrentSentence(onDone = null) {
-        if (!('speechSynthesis' in window) || sentenceSession.items.length === 0) return false;
-        const item = sentenceSession.items[sentenceSession.index];
-        if (!item || !item.text) return false;
-
-        speechGeneration++;
-        const myGeneration = speechGeneration;
+    function speakCurrentSentence(onDone=null,repetitions=1,token=getSentenceAutoToken()){
+        if(!('speechSynthesis' in window)||!isCurrentSentenceToken(token))return false;
+        const item=sentenceSession.items[sentenceSession.index];
+        if(!item?.text)return false;
+        const myGeneration=++speechGeneration;
         speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(cleanTextForSpeech(item.text));
-        utterance.rate = sentenceSpeechRate;
-
-        if(configureUtteranceVoice(utterance)===false)return false;
         const strictJapanese=currentLang==='ja';
-
-        utterance.onend = () => {
-            if (myGeneration !== speechGeneration) return;
-            if (typeof onDone === 'function') onDone();
-        };
-
-        utterance.onerror = event => {
-            if (myGeneration !== speechGeneration) return;
-            if(strictJapanese){
-                if(!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
-                return;
-            }
-            if (typeof onDone === 'function') onDone();
-        };
-
-        speechSynthesis.speak(utterance);
-        return true;
+        const valid=()=>myGeneration===speechGeneration&&isCurrentSentenceToken(token);
+        const repeatCount=repetitions===2?2:1;
+        let completed=0;
+        function readOne(){
+            if(!valid())return false;
+            const utterance=new SpeechSynthesisUtterance(cleanTextForSpeech(item.text));
+            utterance.rate=sentenceSpeechRate;
+            if(configureUtteranceVoice(utterance)===false)return false;
+            let settled=false;
+            utterance.onend=()=>{
+                if(settled||!valid())return;
+                settled=true;completed++;
+                if(completed<repeatCount){
+                    sentenceRepeatTimer=setTimeout(()=>{
+                        sentenceRepeatTimer=null;
+                        readOne();
+                    },450);
+                }else if(typeof onDone==='function')onDone();
+            };
+            utterance.onerror=event=>{
+                if(settled||!valid())return;
+                settled=true;
+                if(strictJapanese&&!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
+                // Never turn a failed or canceled reading into a completed repetition.
+            };
+            speechSynthesis.speak(utterance);
+            return true;
+        }
+        return readOne();
     }
-
-    function toggleSentenceAutoSpeak() {
-        sentenceAutoSpeak = !sentenceAutoSpeak; try{localStorage.setItem('woi.sentence.autoSpeak',String(sentenceAutoSpeak));}catch(e){}
-        renderSentence(sentenceAutoSpeak);
+    function beginCurrentSentenceAutoRead(){
+        const token=getSentenceAutoToken(),mode=sentenceAutoNextMode;
+        if(!mode||!isCurrentSentenceAutoToken(token))return false;
+        return speakCurrentSentence(()=>scheduleSentenceAutoNext(2000,token),mode,token);
     }
-
-    function toggleSentenceAutoNext() {
-        sentenceAutoNext = !sentenceAutoNext; try{localStorage.setItem('woi.sentence.autoNext',String(sentenceAutoNext));}catch(e){}
-        if (!sentenceAutoNext) {
-            cancelSentenceAutoNext();
-            renderSentence(false);
+    function replaySentence(){
+        stopAllSpeech();
+        if(sentenceAutoNextMode)beginCurrentSentenceAutoRead();
+        else speakCurrentSentence();
+    }
+    function toggleSentenceAutoSpeak(){
+        sentenceAutoSpeak=!sentenceAutoSpeak;
+        try{localStorage.setItem('woi.sentence.autoSpeak',String(sentenceAutoSpeak));}catch(e){}
+        // Auto-advance controls its own reading count. The independent
+        // Auto Read toggle only controls ordinary (non-auto-advance) browsing.
+        if(sentenceAutoNextMode)renderSentence(false,true);
+        else renderSentence(sentenceAutoSpeak);
+    }
+    function setSentenceAutoNextMode(mode){
+        stopAllSpeech();
+        sentenceAutoNextMode=mode===2?2:mode===1?1:0;
+        try{
+            localStorage.setItem('woi.sentence.autoNextMode',String(sentenceAutoNextMode));
+            localStorage.setItem('woi.sentence.autoNext',String(sentenceAutoNextMode>0));
+        }catch(e){}
+        renderSentence(sentenceAutoNextMode>0);
+    }
+    function toggleSentenceAutoNext(){
+        // A single tap is deferred so a second tap can select mode 2 without
+        // a transient off/on render (important on Android and iOS).
+        if(sentenceAutoTapTimer!==null){
+            cancelSentenceAutoGesture();
+            setSentenceAutoNextMode(2);
             return;
         }
-        renderSentence(true);
+        sentenceAutoTapTimer=setTimeout(()=>{
+            sentenceAutoTapTimer=null;
+            if(!isSentencePanelVisible())return;
+            setSentenceAutoNextMode(sentenceAutoNextMode?0:1);
+        },300);
     }
 
     function renderSentence(autoSpeak = true, keepAutoNext = false) {
         const container = document.getElementById('sentence-card');
         if (!container) return;
 
-        if (!keepAutoNext) cancelSentenceAutoNext();
+        if (!keepAutoNext) {
+            // Do not clear a pending single/double tap if a new sentence appears.
+            cancelSentenceAutoNext();
+            speechGeneration++;
+            if('speechSynthesis' in window)speechSynthesis.cancel();
+        }
 
         if (sentenceSession.items.length === 0) {
             container.innerHTML = `<h3>${t('sentenceEmpty')}</h3>`;
@@ -8789,13 +8811,14 @@ const item = sentenceSession.items[sentenceSession.index];
             ? `<div class="sentence-translation">${escapeHtml(item.trans || '—')}</div>`
             : '';
         const autoSpeakText = getLanguageText({ en: 'Auto Read', ja: '自動朗読', pt: 'Leitura auto', ko: '자동 읽기', es: 'Lectura auto' });
-        const autoNextText = getLanguageText({ en: 'Auto Next', ja: '自動送り', pt: 'Avanço auto', ko: '자동 넘김', es: 'Avance auto' });
+        const autoNextText = getLanguageText({ en: 'Auto Next', ja: '自動送り', pt: 'Avanço auto', ko: '자동 넘김', es: 'Avance auto' })+(sentenceAutoNextMode?' ×'+sentenceAutoNextMode:'');
+        const autoNextHint=getLanguageText({en:'Tap: once / off · Double tap: twice',ja:'タップ：1回／停止 · ダブルタップ：2回',pt:'Toque: uma vez / parar · Toque duplo: duas vezes',ko:'탭: 1회 / 정지 · 두 번 탭: 2회',es:'Toque: una vez / parar · Doble toque: dos veces'});
      
         container.innerHTML = `
             <div class="sentence-status">
                 <div class="sentence-count">${sentenceSession.index + 1} / ${sentenceSession.items.length}</div>
                 <button class="sentence-auto-toggle ${sentenceAutoSpeak ? 'active' : ''}" onclick="toggleSentenceAutoSpeak()">${autoSpeakText}</button>
-                <button class="sentence-auto-toggle ${sentenceAutoNext ? 'active' : ''}" onclick="toggleSentenceAutoNext()">${autoNextText}</button>
+                <button type="button" class="sentence-auto-toggle sentence-auto-next ${sentenceAutoNextMode ? 'active' : ''}" aria-pressed="${sentenceAutoNextMode>0}" title="${escapeHtml(autoNextHint)}" onclick="toggleSentenceAutoNext()">${autoNextText}</button>
             </div>
             <div
                 class="sentence-text"
@@ -8818,7 +8841,7 @@ const item = sentenceSession.items[sentenceSession.index];
 
     <button
         class="btn-action btn-secondary sentence-replay-action"
-        onclick="event.stopPropagation(); speakCurrentSentence()">
+        onclick="event.stopPropagation(); replaySentence()">
         🔊 ${getLanguageText({
             en: 'Replay',
             ja: 'もう一度聞く',
@@ -8843,22 +8866,16 @@ const item = sentenceSession.items[sentenceSession.index];
 
         if (!isSentencePanelVisible()) return;
 
-        const token = getSentenceAutoToken();
-        if (autoSpeak && sentenceAutoSpeak) {
-            setTimeout(() => {
-                if (sentenceAutoNext && !isCurrentSentenceAutoToken(token)) return;
-                const spoke = speakCurrentSentence(() => {
-                    scheduleSentenceAutoNext(2000, token);
-                });
-                if (!spoke && sentenceAutoNext && currentLang!=='ja') {
-                    scheduleSentenceAutoNext(estimateSentenceReadingMs(item.text) + 2000, token);
-                }
-            }, 80);
-        } else if (sentenceAutoNext) {
-            scheduleSentenceAutoNext(
-                estimateSentenceReadingMs(item.text) + 2000,
-                token
-            );
+        // Translation-only rendering must never restart the reading or reset
+        // the already scheduled advance. Auto Next reads even with Auto Read off.
+        if(!keepAutoNext&&(sentenceAutoNextMode||(autoSpeak&&sentenceAutoSpeak))){
+            const token=getSentenceAutoToken();
+            sentenceSpeakStartTimer=setTimeout(()=>{
+                sentenceSpeakStartTimer=null;
+                if(!isCurrentSentenceToken(token))return;
+                if(sentenceAutoNextMode)beginCurrentSentenceAutoRead();
+                else speakCurrentSentence(null,1,token);
+            },80);
         }
 
         // 后台预计算 N+1 ~ N+6 的动词树
