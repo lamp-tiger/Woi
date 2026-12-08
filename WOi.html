@@ -3477,7 +3477,8 @@ function getImportCountUnit() {
     /* AI Provider config */
     const AI_CONFIG_STORAGE_KEY = 'woi.ai.config.v2';
     const LEGACY_AI_CONFIG_STORAGE_KEY = 'en_v3_api_config';
-    const MAX_AI_IMPORT_WORDS = 15;
+    // Limits belong to the extraction prompt, not to the import of existing study items.
+    const MAX_AI_IMPORT_WORDS = Infinity;
 
     const AI_PROVIDERS = {
         openai: { label: 'OpenAI', defaultBaseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5.6-luna', protocol: 'responses', defaultReasoning: 'none' },
@@ -3693,7 +3694,7 @@ function getImportCountUnit() {
     }
 
     function outputBudget(prompt) { return 6000; }
-    function getPromptLimit(p){const m=p.match(/(?:最多|上限|最大|at most|maximum(?: of)?|up to|no more than)\s*(\d{1,2})|(?:select|choose|sele[cç]ione|elige)\s+(?:the\s+|as\s+|las\s+)?(\d{1,2})|(?:最も重要な|가장 중요한)\s*(\d{1,2})/i);const n=m?Number(m[1]||m[2]||m[3]):MAX_AI_IMPORT_WORDS;return Math.max(1,Math.min(MAX_AI_IMPORT_WORDS,n));}
+    function getPromptLimit(p){const m=p.match(/(?:最多|上限|最大|at most|maximum(?: of)?|up to|no more than)\s*(\d{1,2})|(?:select|choose|sele[cç]ione|elige)\s+(?:the\s+|as\s+|las\s+)?(\d{1,2})|(?:最も重要な|가장 중요한)\s*(\d{1,2})/i);const n=m?Number(m[1]||m[2]||m[3]):Infinity;return Math.max(1,n);}
     function geminiGeneration(config, limit) {
         const model = config.model.toLowerCase();
         const g = {maxOutputTokens:limit};
@@ -7536,7 +7537,9 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     function woiUUID(){if(crypto.randomUUID)return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');}
     function parseAIImportWords(text) {
-        const extracted = extractWoiVerbJSON(String(text || '').replace(/\r\n?/g, '\n'));
+        // Chat exports may contain Markdown hard line breaks (a literal trailing backslash).
+        const normalizedText = String(text || '').replace(/\r\n?/g, '\n').replace(/\\[ \t]*(?=\n|$)/g, '');
+        const extracted = extractWoiVerbJSON(normalizedText);
         const cleanedText = extracted.cleanText.replace(/[\u200B\uFEFF]/g, '').trim();
         const parsedWords = [];
         const newWord = word => ({id: woiUUID(), status: 'new', deleted: false, count: 0, nextTime: Date.now(), verbData: [], word});
@@ -7551,7 +7554,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         for (const raw of cleanedText.split('\n')) {
             const line = raw.trim().replace(/^\s*(?:#{1,6}\s+|>\s*)/, '').replace(/^[-+•・]\s*/, '').replace(/\*\*|__|`/g, '').trim();
             if (!line || /^~~~|^```/.test(line)) continue;
-            const numbered = line.match(/^(?:[①-⑳㉑-㉟㊱-㊵]|[0-9０-９]{1,2}[.)、．：:]|[（(][0-9０-９]{1,2}[）)])\s*(.+)$/);
+            const numbered = line.match(/^(?:[①-⑳㉑-㉟㊱-㊿]|[0-9０-９]{1,4}\\?[.)、．：:]|[（(][0-9０-９]{1,4}[）)])\s*(.+)$/);
             if (numbered) {
                 flush();
                 current = newWord(numbered[1].replace(/^(?:单词|單詞|词汇|詞彙|単語|word|vocabulary|term)\s*[:：]\s*/i, '').trim());
@@ -7606,7 +7609,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         let duplicate=0,invalid=0,overflow=0;const accepted=[];
         for(const w of raw){if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
         pendingImportWords=accepted;pendingImportLang=lang;
-        const summary=`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`;
+        const summary=accepted.length||duplicate||invalid||overflow ? (currentLang==='ja'?`新規：${accepted.length} · 重複：${duplicate} · 不完全：${invalid}${overflow?' · 上限超過：'+overflow:''}`:`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`) : (currentLang==='ja'?'読み取れる項目がありません。':'No items recognized.');
         setAIStatus(summary,accepted.length===0);
         if(!accepted.length){pendingImportLang=null;return;}
         document.getElementById('import-check-summary').textContent=summary;
@@ -8713,14 +8716,18 @@ const item = sentenceSession.items[sentenceSession.index];
     async function aiImport(){
         if(aiBusy||importWriting||document.getElementById('import-confirm-modal').classList.contains('show'))return;
         captureAIConfig();const c={...apiConfig}, lang=currentLang, area=document.getElementById('import-area'), text=area.value.trim(), prompt=document.getElementById('prompt-content').value.trim(), btn=document.getElementById('ai-import-button');
-        if(!text||!prompt){setAIStatus('Text or prompt is empty.',true);return;}
+        if(!text){setAIStatus(currentLang==='ja'?'入力欄が空です。':'Text is empty.',true);return;}
+        // Already formatted input must be parsed locally, not sent back through an extraction model.
+        const formattedItems=parseAIImportWords(text);
+        if(formattedItems.some(validImportWord)){rememberImport(text);showImportConfirm(formattedItems,lang,Infinity);return;}
+        if(!prompt){setAIStatus(currentLang==='ja'?'プロンプトが空です。':'Prompt is empty.',true);return;}
         try{validConfig(c);}catch(e){document.getElementById('ai-settings').open=true;setAIStatus(e.message,true);return;}
         rememberImport(text);aiBusy=true;btn.disabled=true;area.readOnly=true;const before=btn.textContent;btn.textContent='…';
         try{const request=buildAIImportPrompt(prompt,text,lang)+'\n\nFor this API request only, override the output layout above: return a JSON object, no Markdown, with an items array. Each item must have five nonempty strings: word, origJP, genJP, origCN, genCN. Use the requested language and Chinese translations. '+(lang==='ja'?'For Japanese, also include a top-level verbs array of objects with surface_form, dictionary_form, reading, source (orig or gen). ':'')+'Do not output explanations.';const cacheKey=JSON.stringify([lang,c.provider,c.baseUrl,c.model,c.reasoning,c.protocol,request]);let content;
             if(aiCache?.key===cacheKey){content=aiCache.content;lastAIUsage=aiCache.usage;setAIStatus('Using previous result; no API request.');}
             else{setAIStatus(c.model+' · Processing…');content=await callAI(request,c);aiCache={key:cacheKey,content,usage:lastAIUsage};}
             showAIUsage();if(currentLang!==lang)throw new Error('Language changed. Please try again.');
-            const items=parseAIImportWords(content);const cap=getPromptLimit(prompt);if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,cap);
+            const items=parseAIImportWords(content);if(!items.some(validImportWord))aiCache=null;showImportConfirm(items,lang,Infinity);
             if(!pendingImportWords.length&&!items.some(validImportWord)){area.value=content;const missing=items.length?' ('+items.length+' incomplete)':'';setAIStatus(currentLang==='ja'?'有効な単語を読み取れませんでした。AIの出力を入力欄に保持しています。「元に戻す」で原文を復元できます。'+(items.length?' 不完全な項目：'+items.length:''):'No complete items parsed'+missing+'. AI response retained; Restore retrieves original.',true);}
         }catch(e){setAIStatus(aiFailure(e,c),true);}finally{aiBusy=false;btn.disabled=false;area.readOnly=false;btn.textContent=before;}
     }
