@@ -2540,6 +2540,7 @@ SUPABASE 数据库表结构说明
 
 </div>
 
+<div id="woi-speech-notice" role="status" hidden style="font-size:12px;color:var(--muted);padding:0 10px 6px;"></div>
 <div class="container">
 
 <!-- 学习分析页：默认隐藏 -->
@@ -3398,6 +3399,8 @@ function getImportCountUnit() {
         }
     }
 
+    stopAllSpeech();
+    setJapaneseSpeechNotice();
     currentLang = lang;
     localStorage.setItem('lang', lang);
     clearCurrentUserState(true);
@@ -6717,6 +6720,7 @@ async function saveManualStudySession() {
     
     // --- 初始化 ---
     async function init() {
+        primeSpeechVoices();
         // 更新界面语言
         updateLanguageUI();
         
@@ -8392,30 +8396,34 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         showPanel('sentences',true);
     }
 
-    function getPreferredJapaneseVoice() {
-        const voices = speechSynthesis.getVoices().filter(v => (v.lang || '').toLowerCase().startsWith('ja'));
-        if (voices.length === 0) return null;
-
-        const ua = navigator.userAgent || '';
-        const isEdge = /Edg\//.test(ua);
-        const isChrome = /Chrome\//.test(ua) && !isEdge;
-
-        if (isEdge) {
-            return voices.find(v => /Microsoft Keita Online/i.test(v.name))
-                || voices.find(v => /Microsoft Nanami Online/i.test(v.name))
-                || voices[0];
-        }
-
-        if (isChrome) {
-            return voices.find(v => /Google 日本語/i.test(v.name))
-                || voices.find(v => /Google.*Japanese/i.test(v.name))
-                || voices[0];
-        }
-
-        return voices.find(v => /Microsoft Keita Online/i.test(v.name))
-            || voices.find(v => /Microsoft Nanami Online/i.test(v.name))
-            || voices.find(v => /Google 日本語/i.test(v.name))
-            || voices[0];
+    // Never allow Japanese speech to fall through to a non-Japanese default.
+    function isJapanVoice(voice){
+        return String(voice?.lang||'').trim().replace(/_/g,'-').toLowerCase()==='ja-jp';
+    }
+    function getPreferredJapaneseVoice(){
+        const voices=speechSynthesis.getVoices().filter(isJapanVoice);
+        if(!voices.length)return null;
+        const ua=navigator.userAgent||'';
+        const edge=/Edg(?:A|iOS)?\//i.test(ua);
+        const chrome=/Chrome|CriOS/i.test(ua)&&!edge;
+        const keita=voices.find(v=>/keita|圭太/i.test(v.name||''));
+        const nanami=voices.find(v=>/nanami|七海/i.test(v.name||''));
+        const google=voices.find(v=>/Google.*(?:日本語|Japanese)/i.test(v.name||''));
+        const natural=voices.find(v=>/natural|自然/i.test(v.name||''));
+        return (chrome?(google||keita||nanami):(keita||nanami||google))||natural||voices.find(v=>v.default)||voices[0];
+    }
+    function setJapaneseSpeechNotice(message=''){
+        const el=document.getElementById('woi-speech-notice');
+        if(!el)return;
+        el.textContent=message;
+        el.hidden=!message;
+    }
+    function japaneseSpeechUnavailable(){
+        setJapaneseSpeechNotice('日本語（日本）の音声を利用できません。少し待ってから再生してください。');
+    }
+    function primeSpeechVoices(){
+        if(!('speechSynthesis' in window))return;
+        try{speechSynthesis.getVoices();}catch(e){console.warn('Speech voices unavailable',e);}
     }
 
     let lastEnglishVoiceName = '';
@@ -8489,10 +8497,13 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     function configureUtteranceVoice(utterance) {
         if (currentLang === 'ja') {
-            utterance.lang = 'ja-JP';
-            const voice = getPreferredJapaneseVoice();
-            if (voice) utterance.voice = voice;
-            return;
+            utterance.lang='ja-JP';
+            let voice=null;
+            try{voice=getPreferredJapaneseVoice();}catch(e){console.warn('Japanese voice unavailable',e);}
+            if(!isJapanVoice(voice)){japaneseSpeechUnavailable();return false;}
+            utterance.voice=voice;
+            setJapaneseSpeechNotice();
+            return true;
         }
 
         if (currentLang === 'pt') {
@@ -8538,12 +8549,15 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     function speakText(text) {
         if (!('speechSynthesis' in window) || !text) return;
 
+        const myGeneration=++speechGeneration;
         speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(cleanTextForSpeech(text));
         utterance.rate = sentenceSpeechRate;
 
-        configureUtteranceVoice(utterance);
-
+        if(configureUtteranceVoice(utterance)===false)return;
+        if(currentLang==='ja')utterance.onerror=event=>{
+            if(myGeneration===speechGeneration&&!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
+        };
         speechSynthesis.speak(utterance);
     }
 
@@ -8598,9 +8612,12 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             const utterance = new SpeechSynthesisUtterance(cleanTextForSpeech(validTexts[index++]));
             utterance.rate = sentenceSpeechRate;
 
-            configureUtteranceVoice(utterance);
+            if(configureUtteranceVoice(utterance)===false)return;
 
             utterance.onend = speakNext;
+            if(currentLang==='ja')utterance.onerror=event=>{
+                if(myGeneration===speechGeneration&&!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
+            };
             speechSynthesis.speak(utterance);
         };
 
@@ -8701,15 +8718,20 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         const utterance = new SpeechSynthesisUtterance(cleanTextForSpeech(item.text));
         utterance.rate = sentenceSpeechRate;
 
-        configureUtteranceVoice(utterance);
+        if(configureUtteranceVoice(utterance)===false)return false;
+        const strictJapanese=currentLang==='ja';
 
         utterance.onend = () => {
             if (myGeneration !== speechGeneration) return;
             if (typeof onDone === 'function') onDone();
         };
 
-        utterance.onerror = () => {
+        utterance.onerror = event => {
             if (myGeneration !== speechGeneration) return;
+            if(strictJapanese){
+                if(!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
+                return;
+            }
             if (typeof onDone === 'function') onDone();
         };
 
@@ -8828,7 +8850,7 @@ const item = sentenceSession.items[sentenceSession.index];
                 const spoke = speakCurrentSentence(() => {
                     scheduleSentenceAutoNext(2000, token);
                 });
-                if (!spoke && sentenceAutoNext) {
+                if (!spoke && sentenceAutoNext && currentLang!=='ja') {
                     scheduleSentenceAutoNext(estimateSentenceReadingMs(item.text) + 2000, token);
                 }
             }, 80);
