@@ -1,4 +1,4 @@
-/* WOi Japanese grammar. Browser and Node use the same static rules. */
+/* Woi Japanese grammar. Browser and Node use the same static rules. */
 (function (root, factory) {
     const grammar = factory();
     if (typeof module === 'object' && module.exports) module.exports = grammar;
@@ -6,7 +6,7 @@
 })(globalThis, () => {
     'use strict';
 
-    const version = 6; // Also the namespace for persisted paths.
+    const version = 7; // Also the namespace for persisted paths.
     const sources = Object.freeze({
         plain: 'https://www.coelang.tufs.ac.jp/modules/ja/gmod/courses/c01/lesson11/step1/explanation/038.html',
         te: 'https://www.coelang.tufs.ac.jp/mt/ja/gmod/contents/explanation/043.html',
@@ -35,6 +35,40 @@
         return localLexemes.get(lemma) || null;
     }
 
+    // Productive morphology must not depend on every lemma being registered.
+    const godanClasses=Object.freeze({'う':'godan-u','く':'godan-ku','ぐ':'godan-gu','す':'godan-su','つ':'godan-tsu','ぬ':'godan-nu','ぶ':'godan-bu','む':'godan-mu','る':'godan-ru'});
+    function candidateClasses(lemma){
+        lemma=String(lemma||'').trim();
+        if(!lemma)return [];
+        if(lemma==='する')return ['suru'];
+        if(lemma==='来る'||lemma==='くる'||lemma.endsWith('来る'))return ['kuru'];
+        if(lemma.endsWith('する')){
+            const noun=lemma.slice(0,-2);
+            return /[一-龯々ァ-ヶー]$/.test(noun)?['suru']:['suru','godan-ru'];
+        }
+        const ending=lemma.slice(-1),g=godanClasses[ending];
+        if(!g)return [];
+        if(ending!=='る')return [g];
+        const preceding=lemma.slice(-2,-1);
+        if(/[あかがさざただなはばぱまゃやらわうくぐすずつづぬふぶぷむゅゆるおこごそぞとどのほぼぽもょよろを]$/.test(preceding))return [g];
+        return ['godan-ru','ichidan'];
+    }
+    function classifyMissingLexeme(lemma,surface,evidence=[],exceptions=[]){
+        const classes=candidateClasses(lemma);
+        const candidates=classes.map(verb_class=>({verb_class,analysis:analyze(lemma,surface,verb_class,exceptions)}));
+        if(candidates.length<=1)return candidates;
+        const matches=candidates.filter(c=>c.analysis.paths.length);
+        if(matches.length===1)return matches;
+        const pool=matches.length?matches:candidates;
+        const uniqueEvidence=new Set();
+        for(const observed of new Set(evidence.filter(x=>x&&x!==surface&&x!==lemma))){
+            const compatible=classes.filter(cls=>analyze(lemma,observed,cls,exceptions).paths.length);
+            if(compatible.length===1)uniqueEvidence.add(compatible[0]);
+        }
+        if(uniqueEvidence.size===1){const proven=pool.find(c=>uniqueEvidence.has(c.verb_class));if(proven)return [proven];}
+        return pool;
+    }
+
     // I, A, E and O labels are not input states. These rows encode actual allomorphs.
     const godan = {
         う: ['い','わ','え','お','って','った'],
@@ -56,7 +90,7 @@
         来る: ['来','来ない','来て','来た','来られる','来られる','来させる','来れば','来い','来よう','来れる'],
         くる: ['き','こない','きて','きた','こられる','こられる','こさせる','くれば','こい','こよう','これる']
     };
-    const honorificRu = new Set(['くださる','なさる','いらっしゃる','おっしゃる','下さる','為さる','仰る']);
+    const honorificRu = new Set(['くださる','なさる','いらっしゃる','おっしゃる','下さる','為さる','仰る','ござる']);
     const slots = ['stem','negative','te','past','potential','passive','causative',
         'conditional','imperative','volitional','short-potential'];
 
@@ -127,6 +161,9 @@
     suffix('polite-negative-past','polite-negative','polite-end','inflection','丁寧否定過去形','礼貌体过去否定','plain','書きませんでした','書きませんかった','','でした');
     suffix('polite-volitional','polite','terminal','inflection','丁寧意向形','礼貌体提议','plain','書きましょう','書きますよう','ます','ましょう');
     suffix('negative-past','negative','past','inflection','否定過去形','普通形过去否定','plain','書かなかった','書かないた','ない','なかった');
+    suffix('negative-zu','negative','negative-zu','inflection','否定（ず）','不做某事','plain','書かず','書くず','ない','ず');
+    suffix('negative-zu-ni','negative-zu','terminal','connection','ずに','不做某事而…','plain','書かずに','書くずに','','に');
+    suffix('appearance-stem','stem','adjective','auxiliary','様態（そう）','看起来将发生','plain','書きそう','書くそう','','そう');
     suffix('negative-te','negative','adjective-link','inflection','否定て形（なくて）','否定的连接，常见于原因','te','書かなくて','書かないて','ない','なくて');
     suffix('negative-conditional','negative','terminal','inflection','否定条件形','否定的ば条件','condition','書かなければ','書かないば','ない','なければ');
     suffix('negative-link','negative','negative-link','connection','ないで形','不做某事，或接否定请求','request','書かないで','書かなくで','','で');
@@ -148,7 +185,8 @@
         ['くださる','godan-ru','抬高为己方做事的人','書いてくださる'],
         ['いく','godan-ku','变化发展或朝远处继续','書いていく'],
         ['くる','kuru','变化发展到现在或朝近处继续','書いてくる'],
-        ['ある','godan-ru','人为动作留下的状态','書いてある']
+        ['ある','godan-ru','人为动作留下的状态','書いてある'],
+        ['おる','godan-ru','持续或状态（方言、谦让）','書いておる']
     ]) {
         add('connector-'+lemma,'te','verb','connection','補助動詞：'+lemma,meaning,
             ['いただく','くださる'].includes(lemma)?'deference':'request',
@@ -166,11 +204,16 @@
         ['short-oku-te','て','とく','godan-ku','書いとく','書きとく','ておく的口语缩约'],
         ['short-oku-de','で','どく','godan-ku','読んどく','読みどく','でおく的口语缩约'],
         ['short-shimau-te','て','ちゃう','godan-u','書いちゃう','書きちゃう','てしまう的口语缩约'],
-        ['short-shimau-de','で','じゃう','godan-u','読んじゃう','読みじゃう','でしまう的口语缩约']
+        ['short-shimau-de','で','じゃう','godan-u','読んじゃう','読みじゃう','でしまう的口语缩约'],
+        ['short-oru-te','て','とる','godan-ru','書いとる','書きとる','ておる的口语缩约'],
+        ['short-oru-de','で','どる','godan-ru','読んどる','読みどる','でおる的口语缩约']
     ]) {
         add(id,'te','verb','colloquial','口語の縮約',meaning,'speech',yes,no,{from,to,lexicalClass});
     }
 
+    add('stem-makuru','stem','verb','connection','補助動詞：まくる','反复或大量地做某事','speech','書きまくる','書くまくる',{from:'',to:'まくる',lexicalClass:'godan-ru'});
+    suffix('negative-command','verb','terminal','syntax','禁止（な）','不要做某事','request','書くな','書きな','','な');
+    suffix('negative-link-request','te','terminal','syntax','依頼（てくれ）','要求别人做某事','request','書いてくれ','書きくれ','','くれ');
     suffix('te-request','te','terminal','syntax','依頼（てください）','礼貌请求','teRequest','連絡してください','連絡しください','','ください');
     suffix('negative-request','negative-link','terminal','syntax','否定依頼','请勿做某事','negativeRequest','書かないでください','書かなくてください','','ください');
     suffix('negative-request-casual','negative-link','terminal','syntax','否定依頼（口語）','句末ないで可以是口语否定请求，需语境判断','request','書かないで','書かなくで','','');
@@ -351,5 +394,5 @@
         return {status:paths.length > 1 ? 'ambiguous' : paths.length ? 'matched' : 'unknown', paths};
     }
 
-    return Object.freeze({version,sources,rules:Object.freeze(rules),preview,analyze,lookupLocalLexeme});
+    return Object.freeze({version,sources,rules:Object.freeze(rules),preview,analyze,lookupLocalLexeme,candidateClasses,classifyMissingLexeme});
 });
