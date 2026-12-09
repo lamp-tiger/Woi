@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Woi · 2026-12-07</title>
+    <title>Woi</title>
     <style>
         :root {
             --woi-static: #95A7DB;
@@ -2955,7 +2955,7 @@ SUPABASE 数据库表结构说明
     </div>
 </div>
 
-<script src="./japanese-grammar.js"></script>
+<script src="./japanese-grammar.js?v=7"></script>
 <script>
 
 const SUPABASE_URL = 'https://mxxunemkxskziyzuxmfq.supabase.co';
@@ -7081,49 +7081,58 @@ async function saveManualStudySession() {
         volitional: 'O'
     };
 
+    // Cache dictionary lookups per page, including true misses. The dictionary
+    // is a source of lexical evidence, not a prerequisite for regular inflection.
     async function getVerbDictionaryEntry(dictionaryForm) {
-
-        if (verbDictionaryMemoryCache.has(dictionaryForm)) {
-            return verbDictionaryMemoryCache.get(dictionaryForm);
+        if(!verbDictionaryMemoryCache.has(dictionaryForm)){
+            const request=(async()=>{
+                try{
+                    const {data,error}=await sb.from('verb_dictionary')
+                        .select('dictionary_form,reading,verb_class')
+                        .eq('dictionary_form',dictionaryForm).maybeSingle();
+                    if(error)throw error;
+                    return data||japaneseGrammar.lookupLocalLexeme(dictionaryForm);
+                }catch(error){
+                    verbDictionaryMemoryCache.delete(dictionaryForm);
+                    console.warn('Verb dictionary temporarily unavailable:',error);
+                    return japaneseGrammar.lookupLocalLexeme(dictionaryForm);
+                }
+            })();
+            verbDictionaryMemoryCache.set(dictionaryForm,request);
         }
-
-        const { data, error } = await sb
-            .from('verb_dictionary')
-            .select('dictionary_form,reading,verb_class')
-            .eq('dictionary_form', dictionaryForm)
-            .maybeSingle();
-
-        if (error) {
-            throw error;
-        }
-
-        const entry = data || japaneseGrammar.lookupLocalLexeme(dictionaryForm);
-        if (entry) {
-            verbDictionaryMemoryCache.set(
-                dictionaryForm,
-                entry
-            );
-        }
-
-        return entry;
+        return verbDictionaryMemoryCache.get(dictionaryForm);
     }
-
-
-    function getVerbExceptions(dictionaryForm) {
-        if (!verbExceptionMemoryCache.has(dictionaryForm)) {
-            const request = (async () => {
-                const { data, error } = await sb.from('verb_exceptions')
-                    .select('function_name,result,output_class')
-                    .eq('dictionary_form', dictionaryForm);
-                if (error) throw error;
-                return data || [];
-            })().catch(error => {
-                verbExceptionMemoryCache.delete(dictionaryForm);
-                throw error;
-            });
-            verbExceptionMemoryCache.set(dictionaryForm, request);
+    function getVerbExceptions(dictionaryForm){
+        if(!verbExceptionMemoryCache.has(dictionaryForm)){
+            const request=(async()=>{
+                try{
+                    const {data,error}=await sb.from('verb_exceptions')
+                        .select('function_name,result,output_class')
+                        .eq('dictionary_form',dictionaryForm);
+                    if(error)throw error;
+                    return data||[];
+                }catch(error){
+                    verbExceptionMemoryCache.delete(dictionaryForm);
+                    console.warn('Verb exceptions temporarily unavailable:',error);
+                    return [];
+                }
+            })();
+            verbExceptionMemoryCache.set(dictionaryForm,request);
         }
         return verbExceptionMemoryCache.get(dictionaryForm);
+    }
+    function getObservedVerbForms(dictionaryForm){
+        const forms=new Set();
+        if(currentLang!=='ja')return [];
+        for(const word of words){
+            if(word.deleted||!Array.isArray(word.verbData))continue;
+            for(const verb of word.verbData){
+                if(verb?.dictionary_form!==dictionaryForm)continue;
+                const surface=String(verb.surface_form||'').trim();
+                if(surface)forms.add(surface);
+            }
+        }
+        return [...forms].sort();
     }
 
     function addVerbMemoryCategory(node) {
@@ -7159,28 +7168,36 @@ async function saveManualStudySession() {
         }
     }
 
-    async function resolveVerbPaths(dictionaryForm, surfaceForm) {
-        const key = JSON.stringify([VERB_ENGINE_VERSION, dictionaryForm, surfaceForm]);
-        if (!verbPathMemoryCache.has(key)) {
-            const request = (async () => {
-                const entry = await getVerbDictionaryEntry(dictionaryForm);
-                if (!entry) {
-                    verbPathMemoryCache.delete(key);
-                    return {status:'missing', paths:[]};
+    async function resolveVerbPaths(dictionaryForm,surfaceForm){
+        dictionaryForm=String(dictionaryForm||'').trim();
+        surfaceForm=String(surfaceForm||'').trim().replace(/[。！？!?]+$/u,'');
+        const evidence=getObservedVerbForms(dictionaryForm);
+        const key=JSON.stringify([VERB_ENGINE_VERSION,dictionaryForm,surfaceForm,evidence]);
+        if(!verbPathMemoryCache.has(key)){
+            const request=(async()=>{
+                const [known,exceptions]=await Promise.all([
+                    getVerbDictionaryEntry(dictionaryForm),getVerbExceptions(dictionaryForm)
+                ]);
+                let candidates;
+                if(known&&known.verb_class){
+                    candidates=[{entry:known,analysis:japaneseGrammar.analyze(dictionaryForm,surfaceForm,known.verb_class,exceptions),verified:true}];
+                }else{
+                    candidates=japaneseGrammar.classifyMissingLexeme(dictionaryForm,surfaceForm,evidence,exceptions)
+                        .map(candidate=>({entry:{dictionary_form:dictionaryForm,verb_class:candidate.verb_class},analysis:candidate.analysis,verified:false}));
                 }
-                const exceptions = await getVerbExceptions(dictionaryForm);
-                const analysis = japaneseGrammar.analyze(dictionaryForm, surfaceForm, entry.verb_class, exceptions);
-                analysis.paths = analysis.paths.map(path => path.map(addVerbMemoryCategory));
-                if (analysis.paths.length) {
-                    saveCachedVerbPaths(dictionaryForm, surfaceForm, analysis.paths)
-                        .catch(error => console.warn('background verb cache save failed:', error));
+                for(const candidate of candidates){
+                    candidate.analysis.paths=candidate.analysis.paths.map(path=>path.map(addVerbMemoryCategory));
                 }
-                return analysis;
-            })().catch(error => {
-                verbPathMemoryCache.delete(key);
-                throw error;
-            });
-            verbPathMemoryCache.set(key, request);
+                // Only persist paths backed by registered lexical data; inferred
+                // classes can be refined by later evidence and never pollute the shared cache.
+                if(candidates.length===1&&candidates[0].verified&&candidates[0].analysis.paths.length){
+                    saveCachedVerbPaths(dictionaryForm,surfaceForm,candidates[0].analysis.paths)
+                        .catch(error=>console.warn('background verb cache save failed:',error));
+                }
+                if(!candidates.length||!candidates.some(c=>c.analysis.paths.length))verbPathMemoryCache.delete(key);
+                return {candidates,exceptions,status:!candidates.length?'invalid-lemma':candidates.length>1?'class-ambiguous':candidates[0].analysis.status,paths:candidates.flatMap(c=>c.analysis.paths)};
+            })().catch(error=>{verbPathMemoryCache.delete(key);throw error;});
+            verbPathMemoryCache.set(key,request);
         }
         return verbPathMemoryCache.get(key);
     }
@@ -7508,34 +7525,23 @@ async function saveManualStudySession() {
                 'verb-tree-content'
             ).textContent = '読み込み中…';
 
-            const entry =
-                await getVerbDictionaryEntry(
-                    dictionaryForm
-                );
-
-            if (!entry) {
-                throw new Error(
-                    `辞書に未登録の動詞：${dictionaryForm}`
-                );
+            const result=await resolveVerbPaths(dictionaryForm,surfaceForm);
+            if(requestId!==verbTreeRequestId)return;
+            document.getElementById('verb-tree-subtitle').textContent='';
+            let treeHTML;
+            if(!result.candidates.length){
+                treeHTML='<div class="verb-path-detail">辞書形を確認してください：'+escapeHtml(dictionaryForm)+' → '+escapeHtml(surfaceForm)+'</div>';
+            }else if(result.candidates.length===1){
+                const candidate=result.candidates[0];
+                treeHTML=renderVerbTree(dictionaryForm,surfaceForm,candidate.entry,candidate.analysis,result.exceptions);
+            }else{
+                // Do not fabricate an ichidan/godan classification for a form
+                // that supports more than one class. Both valid possibilities
+                // stay available, with an explicit uncertainty notice.
+                treeHTML='<div class="verb-tree-note">動詞の種類を一意に特定できません。可能な活用を表示します。</div>'+result.candidates.map((candidate,i)=>
+                    '<details '+(i===0?'open':'')+' style="margin:8px 0;"><summary style="cursor:pointer">'+escapeHtml(verbClassLabel(candidate.entry.verb_class))+'</summary>'+renderVerbTree(dictionaryForm,surfaceForm,candidate.entry,candidate.analysis,result.exceptions)+'</details>'
+                ).join('');
             }
-
-            const analysis =
-                await resolveVerbPaths(
-                    dictionaryForm,
-                    surfaceForm
-                );
-
-            document.getElementById(
-                'verb-tree-subtitle'
-            ).textContent = '';
-
-            const treeHTML = renderVerbTree(
-                dictionaryForm,
-                surfaceForm,
-                entry,
-                analysis,
-                await getVerbExceptions(dictionaryForm)
-            );
 
             if(requestId!==verbTreeRequestId)return;
             document.getElementById('verb-tree-content').innerHTML = treeHTML;
