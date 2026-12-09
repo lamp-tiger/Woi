@@ -121,7 +121,7 @@
         overflow-x: auto;
     }
 }
-        .btn-main-action { height: 60px; font-size: 20px; border-radius: 10px; border: none; cursor: pointer; font-weight: bold; background: var(--accent); color: white; }
+        .btn-main-action { touch-action: manipulation; -webkit-user-select:none; user-select:none; height: 60px; font-size: 20px; border-radius: 10px; border: none; cursor: pointer; font-weight: bold; background: var(--accent); color: white; }
         .btn-sub-group { display: flex; gap: 10px; }
         .btn-sub-action { flex: 1; height: 45px; border-radius: 8px; border: none; color: white; font-weight: bold; }
         .mobile-next-hint { display:none; color:var(--muted); text-align:center; font-size:12px; margin-top:-2px; }
@@ -2779,17 +2779,19 @@ SUPABASE 数据库表结构说明
         <div class="card" id="quiz-card"></div>
         
         <div class="mobile-actions">
-            <button class="btn-main-action"
+            <button type="button" class="btn-main-action"
         onpointerdown="startMobileNextPress(event)"
+        onpointermove="moveMobileNextPress(event)"
         onpointerup="endMobileNextPress(event)"
-        onpointercancel="cancelMobileNextPress()"
-        onpointerleave="cancelMobileNextPress()">
+        onpointercancel="cancelMobileNextPress(event)"
+        oncontextmenu="event.preventDefault()"
+        onclick="clickMobileNext(event)">
     <span class="btn-text-next">确定 / 下一步 (Enter)</span>
 </button>
             <div class="mobile-next-hint"><span class="mobile-next-hint-text">点击：下一步 · 长按：删除</span></div>
             <div class="btn-sub-group">
                 <button class="btn-sub-action" style="background:var(--woi-static)" onclick="handleRetry()"><span class="btn-text-retry">重来 (Ctrl+Z)</span></button>
-                <button class="btn-sub-action" style="background:var(--woi-static)" onclick="handleEdit()"><span class="btn-text-edit">修改 (Tab)</span></button>
+                <button type="button" class="btn-sub-action" style="background:var(--woi-static)" onpointerdown="startMobileEditPress(event)" onpointercancel="cancelMobileEditPress()" onclick="clickMobileEdit(event)"><span class="btn-text-edit">修改 (Tab)</span></button>
             </div>
         </div>
 
@@ -3882,7 +3884,7 @@ function getImportCountUnit() {
     function buildAIImportPrompt(userPrompt,userText,lang=currentLang,mode='copy'){
     const criteria=fixJapanesePrompt(userPrompt,lang);
     const source=cleanTranscriptForAI(userText);
-    const jaShort='【日语学习难度校准】以下句长标准优先于旧提示词中的较宽松长度限制。原句优先10-20字，最长30字；例句优先8-15字，最长20字（文法必要时25字）。字数不含假名注音、空格、标点。除目标词或文法外，句中其余表达尽量为N5-N4；优先一个简单主句、一个知识点。避免复杂敬语、多层修饰、长并列、嵌套从句、额外陌生词。原文长时可选取其中连续、语法及语义独立的短句或短分句，禁止改写、拼接或冒充原句；没有合适原句则跳过该项。仍须扫描全文，不限总数量。动词数据只来自最终选中的原句和例句；surface_form为实际完整变形，dictionary_form为最初实义动词辞书形，reading为surface_form整体平假名读音，补助动词与实义动词组成完整表达时整体记录。';
+    const jaShort='【日语学习难度校准】以下句长标准优先于旧提示词中的较宽松长度限制。原句优先10-20字，最长30字；例句优先8-15字，最长20字（文法必要时25字）。字数不含假名注音、空格、标点。除目标词或文法外，句中其余表达尽量为N5-N4；优先一个简单主句、一个知识点。避免复杂敬语、多层修饰、长并列、嵌套从句、额外陌生词。输出前逐个检查原句和例句中的全部汉字，每组连续汉字紧跟括号假名，复合动词各汉字部分均需标注（例如取（と）り掛（か）かる），不得遗漏简单汉字、人名和原句中的汉字。原文长时可选取其中连续、语法及语义独立的短句或短分句，禁止改写、拼接或冒充原句；没有合适原句则跳过该项。仍须扫描全文，不限总数量。动词数据只来自最终选中的原句和例句；surface_form为实际完整变形，dictionary_form为最初实义动词辞书形，reading为surface_form整体平假名读音，补助动词与实义动词组成完整表达时整体记录。';
     const scope='请逐段逐句扫描全文，分别检查难词、固定搭配和语法，三类都符合时都要提取；不能只选少量代表性项目，不要只检查开头。除非用户明确给出数量上限，否则收集全部超出用户水平、值得学习的不同项目，不凑数，不因文本长、口语化或转写噪声就判定没有难点。保留完整原句和中文翻译；不要将转写错误当作正常词汇。'+(lang==='ja'?' 对日语尤其检查复合词、惯用表达、口语缩略、敬语、助动词和复合语法；按用户指定的JLPT水平判断，词汇及文法均需独立检查。\n'+jaShort:'');
     if(mode==='api'){
         const format='【直接 API 调用的唯一输出协议】用户提示词中的筛选标准、学习水平、数量要求和内容要求继续有效，但编号、Markdown、独立动词附录等排版要求以本协议为准。仅输出紧凑的合法 JSON，根对象为 {"items":[...]}。每个 item 必须包含五个非空字符串：word（仅词汇、固定搭配或语法本身及用户要求的假名、变形、词性等；绝对不包含①②③、1.、2.等编号）、origJP（完整原句）、genJP（完整例句）、origCN（原句翻译）、genCN（例句翻译）。'+(lang==='ja'?'每个 item 还需有自己的 verbs 数组，只提取该条原句和例句实际出现的动词（不是全文的动词）。每条包含 surface_form（去掉振假名后的实际形式）、dictionary_form、reading（surface_form整体平假名读音，不是辞书形读音）、source（orig 或 gen）。不要重复记录，不将形容词纳入动词数组。无动词用 []。原句、例句和词条按用户要求标注假名。':'')+'如果且仅如果认真检查全文后确实没有符合标准的项目，输出 {"items":[]}，不要输出“无”或其他文本。每完成一个 item 再开始下一个，不输出分析、Markdown 或额外附录。';
@@ -4186,46 +4188,57 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     // --- 核心逻辑封装 (供键盘和按钮共用) ---
-    let mobileNextPressTimer = null;
-    let mobileNextLongPressed = false;
-
-    function startMobileNextPress(e) {
-        if (window.innerWidth > 768) return;
-
-        mobileNextLongPressed = false;
-
-        clearTimeout(mobileNextPressTimer);
-
-        mobileNextPressTimer = setTimeout(async () => {
-            mobileNextLongPressed = true;
-
-            if (navigator.vibrate) {
-                navigator.vibrate(40);
-            }
-
-            await handleMobileDelete();
-        }, 700);
+    // Perform an action only after the browser resolves the click target.
+    // Reflowing the card on pointerup can otherwise cause retargeted mobile taps.
+    let mobileNextGesture=null;
+    let mobileEditGesture=null;
+    function startMobileNextPress(e){
+        if(e.isPrimary===false||e.button!==0)return;
+        mobileEditGesture=null;
+        mobileNextGesture={id:e.pointerId,x:e.clientX,y:e.clientY,started:Date.now(),moved:false,ready:false,long:false};
+        try{e.currentTarget.setPointerCapture(e.pointerId);}catch(_){}
     }
-
-    function endMobileNextPress(e) {
-        if (window.innerWidth > 768) return;
-
-        clearTimeout(mobileNextPressTimer);
-        mobileNextPressTimer = null;
-
-        // 已经触发长按删除，不再执行 Next
-        if (mobileNextLongPressed) {
-            mobileNextLongPressed = false;
-            return;
+    function moveMobileNextPress(e){
+        const g=mobileNextGesture;
+        if(!g||g.id!==e.pointerId)return;
+        if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>14)g.moved=true;
+    }
+    function endMobileNextPress(e){
+        const g=mobileNextGesture;
+        if(!g||g.id!==e.pointerId)return;
+        moveMobileNextPress(e);
+        g.ready=!g.moved;
+        g.long=Date.now()-g.started>=700;
+        g.ended=Date.now();
+    }
+    function cancelMobileNextPress(){mobileNextGesture=null;}
+    function clickMobileNext(e){
+        e.preventDefault();e.stopPropagation();
+        const g=mobileNextGesture;
+        mobileNextGesture=null;mobileEditGesture=null;
+        if((e.detail!==0||e.pointerType)&&(!g?.ready||Date.now()-g.ended>1000))return;
+        if(g?.moved||learningAdvanceBusy)return;
+        if(g?.long){
+            if(navigator.vibrate)navigator.vibrate(40);
+            return handleMobileDelete();
         }
-
-        // 普通点击
-        handleNext();
+        return handleNext();
     }
-
-    function cancelMobileNextPress() {
-        clearTimeout(mobileNextPressTimer);
-        mobileNextPressTimer = null;
+    function startMobileEditPress(e){
+        if(e.isPrimary===false||e.button!==0)return;
+        mobileNextGesture=null;
+        mobileEditGesture={target:e.currentTarget,time:Date.now(),x:e.clientX,y:e.clientY};
+    }
+    function cancelMobileEditPress(){mobileEditGesture=null;}
+    function clickMobileEdit(e){
+        e.preventDefault();e.stopPropagation();
+        const g=mobileEditGesture;
+        mobileEditGesture=null;
+        if((e.detail!==0||e.pointerType)&&(!g||g.target!==e.currentTarget||Date.now()-g.time>1800||Math.hypot(e.clientX-g.x,e.clientY-g.y)>18))return;
+        // A click with no Edit press while a Next gesture is pending is not intentional.
+        if(!g&&mobileNextGesture)return;
+        if(learningAdvanceBusy)return;
+        return handleEdit();
     }
 
 
@@ -4311,6 +4324,7 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleEdit() {
+        if(learningAdvanceBusy)return;
         await commitPendingDeleteBeforeAction();
 
         const ea = document.getElementById('quick-edit');
@@ -6947,7 +6961,7 @@ async function saveManualStudySession() {
             if (e.code === 'Space') { e.preventDefault(); toggleSentenceTranslation(); }
             return;
         }
-        if (e.key === 'Tab' && !document.getElementById('panel-learn')?.classList.contains('hidden') && !document.getElementById('import-confirm-modal')?.classList.contains('show')) { e.preventDefault(); await handleEdit(); return; }
+        if (e.key === 'Tab' && window.innerWidth > 768 && !document.getElementById('panel-learn')?.classList.contains('hidden') && !document.getElementById('import-confirm-modal')?.classList.contains('show')) { e.preventDefault(); await handleEdit(); return; }
         
         const learnPanel = document.getElementById('panel-learn');
         if (learnPanel && !learnPanel.classList.contains('hidden')) {
@@ -8014,13 +8028,20 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     let pendingImportLang=null, importWriting=false, aiBusy=false, aiCache=null;
     function validImportWord(w) {return ['word','origJP','genJP','origCN','genCN'].every(k=>typeof w[k]==='string'&&w[k].trim());}
+    function missingJapaneseReadings(text){
+        return String(text||'').replace(/[一-龯々〆ヵヶ]+[（(][ぁ-んァ-ヶー\s]+[）)]/gu,'').match(/[一-龯々〆ヵヶ]+/gu)||[];
+    }
+    function japaneseImportReadingIssues(w){
+        return {orig:missingJapaneseReadings(w.origJP),gen:missingJapaneseReadings(w.genJP)};
+    }
     function renderImportPreview(items,lang=currentLang){
     const labels={ja:['インポート内容（確認後に保存）','原文','原文訳','例文','例文訳','動詞データ'],en:['Import preview (saved only after confirmation)','Original','Translation','Example','Translation','Verb data'],pt:['Prévia da importação (salvar após confirmar)','Original','Tradução','Exemplo','Tradução','Dados verbais'],ko:['가져오기 미리보기 (확인 후 저장)','원문','번역','예문','번역','동사 데이터'],es:['Vista previa (se guarda al confirmar)','Original','Traducción','Ejemplo','Traducción','Datos verbales']};
     const a=labels[lang]||labels.en;
     document.getElementById('import-preview-label').textContent=a[0]+' · '+items.length;
     const preview=document.getElementById('import-preview-list');
     const field=(label,value,cls='')=>'<div class="woi-import-preview-field '+cls+'"><b>'+escapeHtml(label)+'：</b>'+escapeHtml(value)+'</div>';
-    preview.innerHTML=items.map((w,i)=>'<article class="woi-import-preview-item"><div class="woi-import-preview-word">'+(i+1)+'. '+escapeHtml(w.word)+'</div>'+(w.sourceReview?'<div class="woi-import-preview-field" style="color:#a76512">'+(lang==='ja'?'⚠ 原文・語句の照合要確認':'⚠ Check original sentence / term')+'</div>':'')+field(a[1],w.origJP)+field(a[2],w.origCN,'woi-import-preview-trans')+field(a[3],w.genJP)+field(a[4],w.genCN,'woi-import-preview-trans')+(lang==='ja'?'<div class="woi-import-preview-field woi-import-preview-trans">'+escapeHtml(a[5])+'：'+(w.verbData||[]).length+'</div>':'')+'</article>').join('');
+    const readingWarning=w=>{if(lang!=='ja')return '';const issue=japaneseImportReadingIssues(w);const missing=[...new Set([...issue.orig,...issue.gen])];return missing.length?'<div class="woi-import-preview-field" style="color:#a76512">⚠ 振り仮名なし：'+escapeHtml(missing.join('、'))+'</div>':'';};
+    preview.innerHTML=items.map((w,i)=>'<article class="woi-import-preview-item"><div class="woi-import-preview-word">'+(i+1)+'. '+escapeHtml(w.word)+'</div>'+(w.sourceReview?'<div class="woi-import-preview-field" style="color:#a76512">'+(lang==='ja'?'⚠ 原文・語句の照合要確認':'⚠ Check original sentence / term')+'</div>':'')+readingWarning(w)+field(a[1],w.origJP)+field(a[2],w.origCN,'woi-import-preview-trans')+field(a[3],w.genJP)+field(a[4],w.genCN,'woi-import-preview-trans')+(lang==='ja'?'<div class="woi-import-preview-field woi-import-preview-trans">'+escapeHtml(a[5])+'：'+(w.verbData||[]).length+'</div>':'')+'</article>').join('');
     preview.scrollTop=0;
 }
     function renderImportDiagnostics(meta,lang){
@@ -8042,6 +8063,10 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         for(const original of raw){const w={...original,word:stripImportNumber(original.word)};if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
         pendingImportWords=accepted;pendingImportLang=lang;
         let summary=accepted.length||duplicate||invalid||overflow ? (currentLang==='ja'?`新規：${accepted.length} · 重複：${duplicate} · 不完全：${invalid}${overflow?' · 上限超過：'+overflow:''}`:`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`) : (currentLang==='ja'?'読み取れる項目がありません。':'No items recognized.');
+        if(lang==='ja'){
+            const missingCount=accepted.filter(w=>{const x=japaneseImportReadingIssues(w);return x.orig.length||x.gen.length;}).length;
+            if(missingCount)summary+='\n⚠ 振り仮名が不足している項目：'+missingCount+'件（プレビューで確認）';
+        }
         if(raw.importWarning){
             const warning=lang==='ja'?(raw.importWarning==='json-tail'?'AIの出力末尾が不完全です。読み取れた単語を表示します。動詞データが不足している可能性があります。':'AIの出力が途中で終了しました。完成した項目のみ表示します。未生成・不完全な項目は保存されません。'):(raw.importWarning==='json-tail'?'AI output ended incompletely. Recovered complete items; verb data may be missing.':'AI output ended early. Only complete recovered items are shown; unfinished items will not be saved.');
             summary+='\n⚠ '+warning;
