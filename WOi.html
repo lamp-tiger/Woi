@@ -68,10 +68,6 @@
         display: none !important;
     }
 
-    .mobile-next-hint {
-        display: block;
-    }
-
     .word-title {
         font-size: 24px;
         line-height: 1.45;
@@ -277,6 +273,7 @@
     align-items: center;
     gap: 5px;
 }
+.lang-left.hidden { display: none; }
 
 .lang-btn {
     padding: 4px 10px;
@@ -1106,6 +1103,35 @@
 
     #quiz-card {
         margin-top: 0;
+        overflow-wrap: anywhere;
+    }
+    .mobile-next-hint { display: block; }
+
+    /* Keep Next in the same place when a long preview becomes a short prompt.
+       Only the card scrolls. Use normal document flow while editing. */
+    @media (min-height: 400px) {
+        body:has(#panel-learn:not(.hidden) #quick-edit.hidden) {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100svh;
+        }
+        .container:has(#panel-learn:not(.hidden) #quick-edit.hidden),
+        #panel-learn:not(.hidden):has(#quick-edit.hidden) {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+        }
+        #panel-learn:has(#quick-edit.hidden) #quiz-card {
+            min-height: 0;
+            overflow-y: auto;
+        }
+        #panel-learn:has(#quick-edit.hidden) .mobile-actions {
+            margin-top: auto;
+            flex: none;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
     }
 
 
@@ -2542,6 +2568,7 @@ SUPABASE 数据库表结构说明
 
 </div>
 
+<button hidden type="button" id="words-load-error" class="btn-action btn-danger" onclick="location.reload()"></button>
 <div id="woi-speech-notice" role="status" hidden style="font-size:12px;color:var(--muted);padding:0 10px 6px;"></div>
 <div class="container">
 
@@ -3383,41 +3410,57 @@ function getImportCountUnit() {
         return (i18n[currentLang] && i18n[currentLang][key]) || i18n.en[key] || key;
     }
 
-    // 切换语言
-    async function switchLang(lang) {
-
-    if (lang === currentLang || learningAdvanceBusy) return;
-    if (aiBusy || importWriting || document.getElementById('import-confirm-modal')?.classList.contains('show')) { setAIStatus('Finish or cancel the current import first.'); return; }
-
-    if (activeStudySession) {
-        try {
-            await stopStudyTimer();
-        } catch (e) {
-            console.error('切换语言时停止计时失败:', e);
-            alert(
-                currentLang === 'ja'
-                    ? 'タイマーを停止できませんでした。もう一度お試しください。'
-                    : 'Could not stop the timer. Please try again.'
-            );
-            return;
+    // Keep the old panel inert until all of its data belongs to the selected language.
+    let languageBusy = false;
+    let requestedLang = null;
+    function setLanguageBusy(busy) {
+        languageBusy = busy;
+        const container = document.querySelector('.container');
+        if (container) {
+            container.inert = busy;
+            container.setAttribute('aria-busy', String(busy));
         }
+        const timer = document.getElementById('study-timer-button');
+        if (timer) timer.disabled = busy;
     }
 
-    stopAllSpeech();
-    setJapaneseSpeechNotice();
-    currentLang = lang;
-    localStorage.setItem('lang', lang);
-    clearCurrentUserState(true);
-    await loadDailyLogFromCloud();
-    await loadWords();
-    await loadResources();
-    await loadPrompt();
-    updateLanguageUI();
-    renderGoalControls();
-    renderStudyTimer();
-    prepareSession();
-    renderQuiz();
-}
+    async function switchLang(lang) {
+        if (!SUPPORTED_LANGUAGES.includes(lang)) return;
+        if (languageBusy) { requestedLang = lang; return; }
+        if (lang === currentLang || learningAdvanceBusy || libraryWriting) return;
+        if (aiBusy || importWriting || document.getElementById('import-confirm-modal')?.classList.contains('show')) {
+            setAIStatus('Finish or cancel the current import first.');
+            return;
+        }
+        setLanguageBusy(true);
+        try {
+            await waitForLibraryEdits();
+            if (timerSaving) await timerSaving;
+            if (activeStudySession) await stopStudyTimer();
+            await commitPendingDeleteBeforeAction();
+            stopAllSpeech();
+            setJapaneseSpeechNotice();
+            cancelMobileNextPress();
+            cancelMobileEditPress();
+            do {
+                currentLang = requestedLang || lang;
+                requestedLang = null;
+                clearCurrentUserState(true);
+                await Promise.all([loadDailyLogFromCloud(), loadWords(), loadResources(), loadPrompt()]);
+            } while (requestedLang && requestedLang !== currentLang);
+            try { localStorage.setItem('lang', currentLang); } catch {}
+            prepareSession();
+            updateLanguageUI();
+            renderGoalControls();
+            renderStudyTimer();
+            if (isSentencePanelVisible()) showPanel('sentences');
+        } catch (error) {
+            console.error('Language switch failed:', error);
+        } finally {
+            requestedLang = null;
+            setLanguageBusy(false);
+        }
+    }
 
     // 更新界面语言
     function updateLanguageUI() {
@@ -3913,7 +3956,7 @@ function getImportCountUnit() {
     return parts;
 }
     function importSourceKey(text){
-    return stripJapaneseFurigana(String(text||'')).replace(/\(([ぁ-んァ-ヶー\s]+)\)/g,'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
+    return stripJapaneseFurigana(String(text||'')).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 }
     function stripImportNumber(word){
     // Strip list numbering only, not legitimate numeric vocabulary such as 3億円 or 1.5倍.
@@ -3923,7 +3966,9 @@ function getImportCountUnit() {
     word=stripImportNumber(word);
     if(lang!=='ja')return normalizeWordKey(word);
     const raw=String(word||'').replace(/〔[^〕]*〕/g,'').replace(/(?:[（(](?:名[詞词]|動[詞词]|动词|副[詞词]|形容[詞词]|外来[語语]|文法|固定搭配|[いな]形容[詞词]|連体[詞词])[）)])+/g,'');
-    return normalizeWordKey(stripJapaneseFurigana(raw).replace(/\(([ぁ-んァ-ヶー\s]+)\)/g,''));
+    // Keep readings in the deduplication key (一日 can mean いちにち or ついたち).
+    // importSourceKey still removes them for the separate source-text check.
+    return normalizeWordKey(raw).replace(/\s+\((?=[ぁ-んァ-ヶー]+\))/gu,'(');
 }
     function inspectAIImportItem(w,chunk,lang){
     if(!validImportWord(w))return false;
@@ -3962,7 +4007,7 @@ function getImportCountUnit() {
                 const explicitEmpty=isExplicitEmptyImport(content)&&!truncated;
                 result={request,content,parsed,truncated,explicitEmpty,sparse};
                 // Cache only successful, nonempty, complete extraction. Empty or incomplete outputs may improve on a manual retry.
-                if(!truncated&&!explicitEmpty&&!sparse&&parsed.some(validImportWord)&&parsed.every(validImportWord))done[i]=result;
+                if(!truncated&&!parsed.verbWarning&&!explicitEmpty&&!sparse&&parsed.some(validImportWord)&&parsed.every(validImportWord))done[i]=result;
             }catch(e){
                 mergeImportUsage(usage,lastAIUsage);onUsage({...usage});
                 failed++;segmentCounts.push({segment:i+1,chars:chunks[i].trim().length,valid:0,added:0,failed:true});issues.push({segment:i+1,type:'failed',detail:aiFailure(e,config)});
@@ -3978,6 +4023,7 @@ function getImportCountUnit() {
         if(result.sparse&&!result.explicitEmpty)issues.push({segment:i+1,type:'sparse'});
         if(result.explicitEmpty){empty++;issues.push({segment:i+1,type:'empty'});continue;}
         if(result.truncated)issues.push({segment:i+1,type:'truncated'});
+        if(result.parsed.verbWarning)issues.push({segment:i+1,type:'verbs'});
         if(!result.parsed.some(validImportWord)){issues.push({segment:i+1,type:'unreadable'});if(!result.parsed.length)invalid++;}
         for(const w of result.parsed){
             if(!validImportWord(w)){invalid++;continue;}
@@ -4003,7 +4049,7 @@ function getImportCountUnit() {
     let summary=ja?`分割処理：${x.processed}/${x.segments} · API：${x.requests}回 · 段間重複：${x.duplicates} · 除外（不完全）：${x.invalid}`:`Segments: ${x.processed}/${x.segments} · API calls: ${x.requests} · Cross-segment duplicates: ${x.duplicates} · Incomplete: ${x.invalid}`;
     if(Array.isArray(x.segmentCounts)&&x.segmentCounts.length){summary+='\n'+(ja?'各区間（抽出→新規候補）：':'Per segment (extracted → unique candidates): ')+x.segmentCounts.map(v=>v.segment+': '+v.valid+'→'+v.added).join(' · ');}
     if(x.sourceWarnings)summary+='\n⚠ '+(ja?`原文・語句の照合要確認：${x.sourceWarnings}件（プレビューで確認）`:`Source or term requires review: ${x.sourceWarnings} (see preview).`);
-    const types={sparse:ja?'抽出少数・要確認':'few extracted items; review',empty:ja?'0件':'0 items',truncated:ja?'出力が途中で終了':'output truncated',unreadable:ja?'読み取り不可':'unreadable',failed:ja?'通信失敗':'request failed'};
+    const types={sparse:ja?'抽出少数・要確認':'few extracted items; review',empty:ja?'0件':'0 items',truncated:ja?'出力が途中で終了':'output truncated',verbs:ja?'動詞JSONの形式を確認':'check verb JSON',unreadable:ja?'読み取り不可':'unreadable',failed:ja?'通信失敗':'request failed'};
     if(issues.length)summary+='\n⚠ '+issues.map(x=>(ja?'区間':'Segment ')+x.segment+'：'+types[x.type]+(x.detail?' ('+x.detail+')':'')).join(' · ');
     if(x.processed<x.segments)summary+='\n⚠ '+(ja?'未処理区間があります。元の文章から再実行してください。':'Some segments were not processed. Restore the source and retry manually.');
     return summary;
@@ -4134,6 +4180,14 @@ Example Trans: 我想和你谈谈这个问题。`
     let customPrompt = '';
     let session = { queue: [], currentIndex: 0, phase: 'PREVIEW', lastInput: '' };
     let learningAdvanceBusy=false;
+    let libraryWriting=false;
+    let pendingDeleteWrite=null;
+    const libraryEdits = new Set();
+    async function waitForLibraryEdits() {
+        const writes = [...libraryEdits];
+        if (pendingDeleteWrite) writes.push(pendingDeleteWrite);
+        return (await Promise.all(writes)).every(Boolean);
+    }
     let pendingMobileDelete = null;
     let sentenceSession = { items: [], index: 0, revealed: false, limit: null, viewed: 0 };
     function readWoiPreference(k){try{return localStorage.getItem(k);}catch(e){return null;}}
@@ -4245,7 +4299,7 @@ Example Trans: 我想和你谈谈这个问题。`
     // Preserve the source and translation in the library. Only select which
     // complete sentence pairs enter everyday Japanese learning.
     function japaneseLearningText(text){
-        return String(text||'').replace(/[（(][ぁ-んァ-ヶー\s]+[）)]/gu,'').trim();
+        return stripJapaneseFurigana(text).trim();
     }
     function japaneseLearningLength(text){
         return Array.from(japaneseLearningText(text).replace(/[\s\p{P}]/gu,'')).length;
@@ -4281,11 +4335,11 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleNext() {
-        if(learningAdvanceBusy)return;
+        if(learningAdvanceBusy || languageBusy || libraryWriting)return;
         learningAdvanceBusy=true;
         try {
-            await commitPendingDeleteBeforeAction();
-    
+            if (!await commitPendingDeleteBeforeAction()) return;
+
             if (!ensureLearningWord()) {renderQuiz();return;}
     
             // 新增：移动端跳过输入赋值（因为没有输入框）
@@ -4300,7 +4354,7 @@ Example Trans: 我想和你谈谈这个问题。`
             const p=nextLearningPhase(session.phase,learningSentenceSides(session.queue[session.currentIndex]));
             if(p)session.phase=p;
             else { 
-                await finishWord(); 
+                if (!await finishWord()) return;
                 session.currentIndex++; 
                 session.phase='PREVIEW'; 
                 session.lastInput = ''; 
@@ -4324,8 +4378,8 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleEdit() {
-        if(learningAdvanceBusy)return;
-        await commitPendingDeleteBeforeAction();
+        if (learningAdvanceBusy || languageBusy || !await commitPendingDeleteBeforeAction()) return;
+        if (languageBusy || learningAdvanceBusy) return;
 
         const ea = document.getElementById('quick-edit');
         if (ea) { 
@@ -4335,24 +4389,27 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     async function handleDelete() {
-        if(learningAdvanceBusy)return;
-        await commitPendingDeleteBeforeAction();
-
-        const w = session.queue[session.currentIndex];
-        if(w && confirm(t('deleteConfirm'))) { 
-            w.deleted = true; 
-            await syncWordToCloud(w);
-            save();
-            session.currentIndex++; 
-            session.phase='PREVIEW'; 
-            renderQuiz(); 
-        }
+        if (learningAdvanceBusy || languageBusy) return;
+        learningAdvanceBusy = true;
+        try {
+            if (!await commitPendingDeleteBeforeAction()) return;
+            const w = session.queue[session.currentIndex];
+            if (!w || !confirm(t('deleteConfirm'))) return;
+            if (!await saveWordChanges(w, {deleted:true})) return;
+            session.currentIndex++;
+            session.phase = 'PREVIEW';
+            session.lastInput = '';
+            renderQuiz();
+        } finally { learningAdvanceBusy = false; }
     }
 
     async function handleMobileDelete() {
-        if(learningAdvanceBusy)return;
+        if (learningAdvanceBusy || languageBusy || pendingDeleteWrite) return;
         if (pendingMobileDelete) {
-            await commitPendingMobileDelete();
+            learningAdvanceBusy = true;
+            try {
+                if (!await commitPendingMobileDelete()) return;
+            } finally { learningAdvanceBusy = false; }
         }
 
         const w = session.queue[session.currentIndex];
@@ -4365,6 +4422,8 @@ Example Trans: 我想和你谈谈这个问题。`
         pendingMobileDelete = {
             word: w,
             index: deletedIndex,
+            lang: currentLang,
+            session,
             timer: null
         };
 
@@ -4379,77 +4438,72 @@ Example Trans: 我想和你谈谈这个问题。`
         }, 2000);
     }
 
-    async function commitPendingMobileDelete() {
-        if (!pendingMobileDelete) return;
-
-        const pending = pendingMobileDelete;
-
-        clearTimeout(pending.timer);
-        pendingMobileDelete = null;
-
-        await syncWordToCloud(pending.word);
-        save();
-        if(session.currentIndex>=session.queue.length)renderQuiz();
-    }
-
-    function undoPendingMobileDelete() {
-        if (!pendingMobileDelete) return false;
-
-        const pending = pendingMobileDelete;
-
-        clearTimeout(pending.timer);
-
+    function restoreMobileWord(pending) {
         pending.word.deleted = false;
-
+        if (pending.session !== session || pending.lang !== currentLang) return;
         session.currentIndex = pending.index;
         session.phase = 'PREVIEW';
         session.lastInput = '';
-
-        pendingMobileDelete = null;
-
         renderQuiz();
+    }
 
+    async function commitPendingMobileDelete() {
+        if (pendingDeleteWrite) return pendingDeleteWrite;
+        const pending = pendingMobileDelete;
+        if (!pending) return true;
+        clearTimeout(pending.timer);
+        pendingMobileDelete = null;
+        pendingDeleteWrite = saveWordChanges(pending.word, {deleted:true}, pending.lang);
+        try {
+            const ok = await pendingDeleteWrite;
+            if (!ok) {
+                restoreMobileWord(pending);
+                if (!document.getElementById('panel-lib')?.classList.contains('hidden')) renderLib();
+            }
+            else if (session === pending.session && session.currentIndex >= session.queue.length) renderQuiz();
+            return ok;
+        } finally { pendingDeleteWrite = null; }
+    }
+
+    function undoPendingMobileDelete() {
+        const pending = pendingMobileDelete;
+        if (!pending) return false;
+        clearTimeout(pending.timer);
+        pendingMobileDelete = null;
+        restoreMobileWord(pending);
         return true;
     }
 
-    async function commitPendingDeleteBeforeAction() {
-        if (!pendingMobileDelete) return;
-
-        await commitPendingMobileDelete();
+    function commitPendingDeleteBeforeAction() {
+        return commitPendingMobileDelete();
     }
 
-    // --- 同步单词到云端 ---
-async function syncWordToCloud(wordObj, lang = currentLang) {
-    try {
-        const table = getTableName(lang);
-        const row = {
-            id: wordObj.id,
-            user_id: currentUser.id,
-            word: wordObj.word,
-            orig_jp: wordObj.origJP || null,
-            gen_jp: wordObj.genJP || null,
-            orig_cn: wordObj.origCN || null,
-            gen_cn: wordObj.genCN || null,
-            status: wordObj.status || 'new',
-            next_time: wordObj.nextTime ? new Date(wordObj.nextTime).toISOString() : null,
-            review_count: wordObj.count || 0,
-            deleted: !!wordObj.deleted,
+    const wordColumns = {
+        word:'word', origJP:'orig_jp', genJP:'gen_jp', origCN:'orig_cn', genCN:'gen_cn',
+        status:'status', count:'review_count', nextTime:'next_time', deleted:'deleted'
+    };
 
-            ...(lang === 'ja'
-                ? { verb_data: Array.isArray(wordObj.verbData) ? wordObj.verbData : [] }
-                : {})
-        };
-
-        const { error } = await sb
-            .from(table)
-            .upsert(row);
-
-        if (error) throw error;
-    } catch (e) {
-        console.error('同步失败:', e);
-        alert('单词同步失败: ' + e.message);
+    // Only patch the fields the user changed. Studying on an older tab must not
+    // overwrite corrected sentences, verb data or a deletion on another device.
+    async function saveWordChanges(word, changes, lang = currentLang) {
+        try {
+            const patch = {};
+            for (const [key, value] of Object.entries(changes)) {
+                if (!Object.hasOwn(wordColumns, key)) throw new Error('Unknown word field');
+                patch[wordColumns[key]] = key === 'nextTime' ? new Date(value).toISOString() : value;
+            }
+            const {error} = await sb.from(getTableName(lang)).update(patch)
+                .eq('id',word.id).eq('user_id',currentUser.id).eq('deleted',false).select('id').single();
+            if (error) throw error;
+            Object.assign(word, changes);
+            save();
+            return true;
+        } catch (error) {
+            console.error('Word save failed:', error);
+            alert((lang === 'ja' ? '保存を確認できません。再試行してください。' : 'Save not confirmed. Please retry. ') + error.message);
+            return false;
+        }
     }
-}
 
     // --- 加载学习资源 ---
     async function loadResources() {
@@ -4612,27 +4666,70 @@ function renderGoalControls(){
     const unit=document.getElementById('daily-study-goal-unit');
     if(unit)unit.textContent=getLanguageText({en:'min',ja:'分',pt:'min',ko:'분',es:'min'});
 }
-// Clip every session to today's local calendar boundaries and merge overlapping intervals.
-// Includes the running timer, manual records, and all languages without double-counting.
-function todayStudySeconds(history,active,nowMs=Date.now()){
-    const date=new Date(nowMs), dayStart=new Date(date.getFullYear(),date.getMonth(),date.getDate()).getTime();
-    const intervals=[];
-    for(const entry of [...(history||[]),...(active?[active]:[])]){
-        const start=new Date(entry.start_time).getTime();
-        if(!Number.isFinite(start))continue;
-        const rawEnd=entry.end_time?new Date(entry.end_time).getTime():(entry===active?nowMs:start+Math.max(0,Number(entry.duration_seconds)||0)*1000);
-        if(!Number.isFinite(rawEnd))continue;
-        const a=Math.max(start,dayStart),b=Math.min(rawEnd,nowMs);
-        if(b>a)intervals.push([a,b]);
-    }
-    intervals.sort((a,b)=>a[0]-b[0]);
-    let total=0,start=0,end=0;
-    for(const [a,b] of intervals){
-        if(a>end){total+=end-start;start=a;end=b;}
-        else end=Math.max(end,b);
-    }
-    return Math.max(0,Math.floor((total+end-start)/1000));
+// Calendar offsets keep local midnight correct across DST changes and year boundaries.
+function localDayStart(date, offset = 0) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
 }
+
+// Filter before merging. The original records remain available for history and deletion.
+function studyIntervals(history, active, nowMs, lang = 'all', from = -Infinity) {
+    const intervals = [];
+    for (const entry of [...(history || []), ...(active ? [active] : [])]) {
+        if (entry?.start_time == null || (lang !== 'all' && entry.lang !== lang)) continue;
+        const start = new Date(entry.start_time).getTime();
+        const end = entry.end_time ? new Date(entry.end_time).getTime()
+            : entry === active ? nowMs : start + Number(entry.duration_seconds) * 1000;
+        const until = Math.min(end, nowMs);
+        if (Number.isFinite(start) && Number.isFinite(until) && until > start && until > from) {
+            intervals.push([start, until]);
+        }
+    }
+    return intervals.sort((a,b) => a[0] - b[0]);
+}
+
+// Count source sessions that intersect [start, end), but measure elapsed time only once.
+function studyPeriod(intervals, start = -Infinity, end = Infinity) {
+    const sessions = [], blocks = [];
+    let milliseconds = 0;
+    for (const interval of intervals) {
+        if (interval[0] >= end) break;
+        const a = Math.max(start, interval[0]), b = Math.min(end, interval[1]);
+        if (b <= a) continue;
+        sessions.push(interval);
+        const last = blocks[blocks.length - 1];
+        if (last && a <= last.end_time) {
+            milliseconds += Math.max(0, b - last.end_time);
+            last.end_time = Math.max(b, last.end_time);
+        } else {
+            blocks.push({start_time:a, end_time:b});
+            milliseconds += b - a;
+        }
+    }
+    return {sessions, blocks, seconds:Math.floor(milliseconds / 1000)};
+}
+
+function studyCalendarDays(intervals, start, end) {
+    const days = [];
+    for (let date = start; date < end; date = localDayStart(date, 1)) {
+        const next = localDayStart(date, 1);
+        days.push({start:date, end:next, ...studyPeriod(intervals, date, next)});
+    }
+    return days;
+}
+
+function todayStudySeconds(history, active, nowMs = Date.now()) {
+    const start = localDayStart(new Date(nowMs));
+    return studyPeriod(studyIntervals(history, active, nowMs, 'all', start), start).seconds;
+}
+
+function studyTotals(history, active, nowMs = Date.now()) {
+    const now = new Date(nowMs);
+    const intervals = studyIntervals(history, active, nowMs);
+    const lastDays = n => studyPeriod(intervals, localDayStart(now, 1 - n)).seconds;
+    return {todaySeconds:lastDays(1), sevenSeconds:lastDays(7), thirtySeconds:lastDays(30),
+        totalSeconds:studyPeriod(intervals).seconds, count:intervals.length};
+}
+
 function getDailyStudyProgress(history,active,goal,nowMs=Date.now()){
     const seconds=todayStudySeconds(history,active,nowMs),target=normalizeDailyStudyGoal(goal)*60;
     return {seconds,target,ratio:Math.min(1,seconds/target),complete:seconds>=target,remaining:Math.max(0,target-seconds)};
@@ -4665,7 +4762,10 @@ function renderDailyStudyProgress(){
     }
     return p;
 }
-function updateStudyTimerDisplay(){renderDailyStudyProgress();}
+function updateStudyTimerDisplay(){
+    renderDailyStudyProgress();
+    if (studyAnalyticsOpen && activeStudySession) renderStudyTotals();
+}
 function renderStudyTimer(){
     const button=document.getElementById('study-timer-button');
     if(!button)return;
@@ -4792,20 +4892,21 @@ async function stopStudyTimer() {
 
 
 // Start / Stop 共用一个按钮
+let timerSaving = null;
 async function toggleStudyTimer() {
-
+    if (languageBusy || timerSaving) return;
     const button = document.getElementById('study-timer-button');
 
     if (button) button.disabled = true;
 
     try {
-        if (activeStudySession) {
-            await stopStudyTimer();
-        } else {
-            await startStudyTimer();
-        }
+        timerSaving = activeStudySession ? stopStudyTimer() : startStudyTimer();
+        await timerSaving;
+    } catch {
+        // stopStudyTimer has already restored the timer and shown the error.
     } finally {
-        if (button) button.disabled = false;
+        timerSaving = null;
+        if (button) button.disabled = languageBusy;
     }
 }
     // ============================================================
@@ -4817,7 +4918,9 @@ let studyAnalyticsOpen = false;
 
 // 打开学习分析
 function openStudyAnalytics() {
-
+    if (languageBusy || libraryWriting || learningAdvanceBusy) return;
+    clearTimeout(learningSpeechTimer);
+    cancelSentenceAutoNext();
     stopAllSpeech();
 
     studyAnalyticsOpen = true;
@@ -5049,26 +5152,6 @@ function isSameLocalDay(a, b) {
 }
 
 
-// 某条记录是否位于最近 N 个自然日
-function isWithinLastDays(session, days) {
-
-    const start = new Date(session.start_time);
-    const now = new Date();
-
-    const boundary = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate()
-    );
-
-    boundary.setDate(
-        boundary.getDate() - (days - 1)
-    );
-
-    return start >= boundary;
-}
-
-
 // 求一组记录的总秒数
 function sumStudySeconds(sessions) {
 
@@ -5110,39 +5193,15 @@ function formatAnalyticsTime(seconds) {
 
 // 渲染 Today / 7D / 30D / Total
 function renderStudyAnalytics() {
+    renderStudyTotals();
+    renderDailyStudyProgress();
+    renderStudyHistory();
+    renderStudyChart();
+}
 
-    const now = new Date();
-
-    const todaySessions =
-        studyHistory.filter(session =>
-            isSameLocalDay(
-                new Date(session.start_time),
-                now
-            )
-        );
-
-    const sevenDaySessions =
-        studyHistory.filter(session =>
-            isWithinLastDays(session, 7)
-        );
-
-    const thirtyDaySessions =
-        studyHistory.filter(session =>
-            isWithinLastDays(session, 30)
-        );
-
-
-    const todaySeconds = todayStudySeconds(studyHistory,activeStudySession,now.getTime());
-
-    const sevenSeconds =
-        sumStudySeconds(sevenDaySessions);
-
-    const thirtySeconds =
-        sumStudySeconds(thirtyDaySessions);
-
-    const totalSeconds =
-        sumStudySeconds(studyHistory);
-
+function renderStudyTotals() {
+    const {todaySeconds, sevenSeconds, thirtySeconds, totalSeconds, count} =
+        studyTotals(studyHistory, activeStudySession);
 
     // ---------- 四个主要数字 ----------
 
@@ -5215,7 +5274,7 @@ function renderStudyAnalytics() {
     if (countEl) {
 
         countEl.textContent =
-            getLanguageText({ en: `${studyHistory.length} sessions`, ja: `${studyHistory.length} 回`, pt: `${studyHistory.length} sessões`, ko: `${studyHistory.length}회`, es: `${studyHistory.length} sesiones` });
+            getLanguageText({ en: `${count} sessions`, ja: `${count} 回`, pt: `${count} sessões`, ko: `${count}회`, es: `${count} sesiones` });
     }
 
 
@@ -5260,10 +5319,6 @@ function renderStudyAnalytics() {
                 : getLanguageText({ en: `7-day average: ${formatAnalyticsTime(sevenAvg)}/day`, pt: `Média de 7 dias: ${formatAnalyticsTime(sevenAvg)}/dia`, ko: `7일 평균: ${formatAnalyticsTime(sevenAvg)}/일`, es: `Promedio de 7 días: ${formatAnalyticsTime(sevenAvg)}/día` });
     }
 
-
-    renderDailyStudyProgress();
-    renderStudyHistory();
-    renderStudyChart();
 }
 function updateStudyAnalyticsLanguage() {
 
@@ -5357,50 +5412,8 @@ function getStudyTimeColor(hour) {
 
 
 function getFilteredStudySessions() {
-
-    return studyHistory.filter(session => {
-
-        if (
-            !session.end_time ||
-            Number(session.duration_seconds) < 0
-        ) {
-            return false;
-        }
-
-        if (
-            studyChartLang !== 'all' &&
-            session.lang !== studyChartLang
-        ) {
-            return false;
-        }
-
-        return true;
-    });
+    return studyIntervals(studyHistory, activeStudySession, Date.now(), studyChartLang);
 }
-
-
-function localDayStart(date) {
-
-    return new Date(
-        date.getFullYear(),
-        date.getMonth(),
-        date.getDate()
-    );
-}
-
-
-function sessionIsInRange(
-    session,
-    start,
-    end
-) {
-
-    const time =
-        new Date(session.start_time);
-
-    return time >= start && time < end;
-}
-
 
 function createTrendBase(
     columns,
@@ -5476,45 +5489,7 @@ function renderStudyChart7D() {
     const today =
         localDayStart(new Date());
 
-    const days = [];
-
-
-    for (let i = 6; i >= 0; i--) {
-
-        const start =
-            new Date(today);
-
-        start.setDate(
-            start.getDate() - i
-        );
-
-        const end =
-            new Date(start);
-
-        end.setDate(
-            end.getDate() + 1
-        );
-
-
-        const daySessions =
-            sessions.filter(session =>
-                sessionIsInRange(
-                    session,
-                    start,
-                    end
-                )
-            );
-
-
-        days.push({
-            start,
-            end,
-            sessions: daySessions,
-            seconds:
-                sumStudySeconds(daySessions)
-        });
-    }
-
+    const days = studyCalendarDays(sessions, localDayStart(today, -6), localDayStart(today, 1));
 
     const maxSeconds =
         Math.max(
@@ -5576,7 +5551,7 @@ function renderStudyChart7D() {
         // 前景：真实学习时间
         // -------------------------
 
-        day.sessions.forEach(session => {
+        day.blocks.forEach(session => {
 
             const start =
                 new Date(
@@ -5721,57 +5696,13 @@ function renderStudyChartMonthly() {
             );
 
 
-        const monthSessions =
-            sessions.filter(session =>
-                sessionIsInRange(
-                    session,
-                    start,
-                    end
-                )
-            );
-
-
-        // Mon → Sun
-        const weekdaySeconds =
-            Array(7).fill(0);
-
-
-        monthSessions.forEach(session => {
-
-            const date =
-                new Date(
-                    session.start_time
-                );
-
-            // JS:
-            // Sun=0
-            // Mon=1
-            //
-            // 转成：
-            // Mon=0 ... Sun=6
-            const weekday =
-                (date.getDay() + 6) % 7;
-
-            weekdaySeconds[weekday] +=
-                Number(
-                    session.duration_seconds
-                ) || 0;
-        });
-
-
-        months.push({
-            start,
-            end,
-            sessions:
-                monthSessions,
-            seconds:
-                sumStudySeconds(
-                    monthSessions
-                ),
-            weekdaySeconds
-        });
+        const period = studyPeriod(sessions, start, end);
+        const weekdaySeconds = Array(7).fill(0);
+        for (const day of studyCalendarDays(period.sessions, start, end)) {
+            weekdaySeconds[(day.start.getDay() + 6) % 7] += day.seconds;
+        }
+        months.push({start, end, ...period, weekdaySeconds});
     }
-
 
     const allWeekdayValues =
         months.flatMap(
@@ -6002,73 +5933,10 @@ function renderStudyChartQuarterly() {
             );
 
 
-        const dayCount =
-            Math.round(
-                (end - start) /
-                86400000
-            );
-
-
-        const dailySeconds =
-            Array(dayCount).fill(0);
-
-
-        const quarterSessions =
-            sessions.filter(session =>
-                sessionIsInRange(
-                    session,
-                    start,
-                    end
-                )
-            );
-
-
-        quarterSessions.forEach(
-            session => {
-
-                const date =
-                    localDayStart(
-                        new Date(
-                            session.start_time
-                        )
-                    );
-
-
-                const index =
-                    Math.round(
-                        (date - start) /
-                        86400000
-                    );
-
-
-                if (
-                    index >= 0 &&
-                    index < dayCount
-                ) {
-
-                    dailySeconds[index] +=
-                        Number(
-                            session.duration_seconds
-                        ) || 0;
-                }
-            }
-        );
-
-
-        quarters.push({
-            start,
-            end,
-            dayCount,
-            dailySeconds,
-            sessions:
-                quarterSessions,
-            seconds:
-                sumStudySeconds(
-                    quarterSessions
-                )
-        });
+        const period = studyPeriod(sessions, start, end);
+        const dailySeconds = studyCalendarDays(period.sessions, start, end).map(day => day.seconds);
+        quarters.push({start, end, ...period, dailySeconds, dayCount:dailySeconds.length});
     }
-
 
     const maxDailySeconds =
         Math.max(
@@ -6777,39 +6645,54 @@ async function saveManualStudySession() {
         renderQuiz(); 
     }
 
-    // --- 加载单词 ---
-    async function loadWords() {
-    try {
-        const table = getTableName(currentLang);
-        const { data, error } = await sb
-            .from(table)
-            .select('*')
-            .eq('user_id', currentUser.id)
-            .eq('deleted', false);
-
-        if (error) throw error;
-
-        words = (data || []).map(w => ({
-            ...w,
-            origJP: w.orig_jp,
-            genJP: w.gen_jp,
-            origCN: w.orig_cn,
-            genCN: w.gen_cn,
-            nextTime: w.next_time ? new Date(w.next_time).getTime() : null,
-            count: w.review_count || 0,
-            verbData: Array.isArray(w.verb_data) ? w.verb_data : []
-        }));
-    } catch (e) {
-        console.error('加载单词失败:', e);
-        words = [];
+    async function fetchActiveWords(lang) {
+        const rows = [];
+        const pageSize = 500;
+        while (true) {
+            const {data, error} = await sb.from(getTableName(lang)).select('*')
+                .eq('user_id', currentUser.id).eq('deleted', false)
+                .order('id').range(rows.length, rows.length + pageSize - 1);
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('Incomplete vocabulary response');
+            rows.push(...data);
+            if (data.length < pageSize) return rows;
+        }
     }
-}
+
+    let wordsLoadFailed = false;
+    async function loadWords() {
+        try {
+            const data = await fetchActiveWords(currentLang);
+            words = data.map(w => ({
+                ...w,
+                origJP: w.orig_jp, genJP: w.gen_jp,
+                origCN: w.orig_cn, genCN: w.gen_cn,
+                nextTime: w.next_time ? new Date(w.next_time).getTime() : null,
+                count: w.review_count || 0,
+                verbData: Array.isArray(w.verb_data) ? w.verb_data : []
+            }));
+            wordsLoadFailed = false;
+        } catch (e) {
+            console.error('加载单词失败:', e);
+            wordsLoadFailed = true;
+            words = [];
+        }
+        const notice = document.getElementById('words-load-error');
+        notice.hidden = !wordsLoadFailed;
+        notice.textContent = currentLang === 'ja' ? '単語帳を読み込めません。タップして再読み込み' :
+            'Could not load vocabulary. Tap to reload.';
+    }
 
     function save() {
         updateStats();
     }
 
     function getDiffHtml(userInput, targetText) {
+        if(currentLang==='ja'){
+            // Reading hints are optional when typing the sentence from memory.
+            userInput=stripJapaneseFurigana(userInput);
+            targetText=stripJapaneseFurigana(targetText);
+        }
         if(!userInput) return '<span style="color:var(--line)">' + t('noInput') + '</span>';
         let html = '';
         for (let i = 0; i < userInput.length; i++) {
@@ -6885,6 +6768,7 @@ async function saveManualStudySession() {
         const container = document.getElementById('quiz-card');
         const word=ensureLearningWord();
         if(!word){
+            if (wordsLoadFailed) { container.replaceChildren(); return; }
             container.innerHTML='<div style="text-align:center;color:var(--muted);padding:18px">'+getLanguageText({en:'No words to study. Import some words first.',ja:'学習できる単語がありません。単語をインポートしてください。',pt:'Sem palavras para estudar.',ko:'학습할 단어가 없습니다.',es:'No hay palabras para estudiar.'})+'</div>';
             return;
         }
@@ -6898,7 +6782,7 @@ async function saveManualStudySession() {
         if((session.phase.startsWith('ORIG_')&&!sides.includes('orig'))||(session.phase.startsWith('GEN_')&&!sides.includes('gen'))){
             session.phase='PREVIEW';session.lastInput='';
         }
-        const previewBox=side=>`<div class="preview-box"><b>${t(side==='orig'?'context':'usage')}</b> ${renderClickableJapaneseSentence(word[side+'JP'],word.verbData||[])} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('${side}')">🔊</button></div>`;
+        const previewBox=side=>`<div class="preview-box"><b>${t(side==='orig'?'context':'usage')}</b> ${renderClickableJapaneseSentence(word[side+'JP'],sentenceVerbs(word,side))} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('${side}')">🔊</button></div>`;
 
         switch(session.phase) {
             case 'PREVIEW':
@@ -6943,12 +6827,19 @@ async function saveManualStudySession() {
             <button class="btn-action btn-primary" style="width:100%" onclick="saveQuickEdit()">${t('saved')}</button>
         </div>`;
         container.innerHTML = html;
+        container.scrollTop = 0;
         if(!isMobile && document.getElementById('q-input')) document.getElementById('q-input').focus();
         autoSpeakLearningPhase();
     }
 
     // --- 快捷键监听器 ---
     window.addEventListener('keydown', async (e) => {
+        // IME confirmation and dialog keystrokes must not advance the hidden quiz.
+        if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || languageBusy ||
+            document.getElementById('verb-tree-overlay')?.classList.contains('hidden') === false) return;
+        if (e.key === 'Delete' && (e.target.isContentEditable ||
+            ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))) return;
+        if (e.repeat && ['Enter','Delete','Tab'].includes(e.key)) { e.preventDefault(); return; }
         if (e.target.id && e.target.id.startsWith('edit-')) {
             if(e.key === 'Enter') saveQuickEdit();
             return;
@@ -7581,6 +7472,13 @@ async function saveManualStudySession() {
             .classList.add('hidden');
     }
 
+    function sentenceVerbs(word,side) {
+        // Older items have no source. Match those against either sentence.
+        return Array.isArray(word.verbData)
+            ? word.verbData.filter(v=>v && (!v.source || v.source===side))
+            : [];
+    }
+
     function renderClickableJapaneseSentence(
         text,
         verbData = []
@@ -7595,42 +7493,16 @@ async function saveManualStudySession() {
 
         const rawText = String(text || '');
 
-        // 建立：
-        // 带振假名原文 → 去掉振假名后的纯文本
-        // 同时记录纯文本每个字符对应原文的位置
-        function buildPlainTextMap(raw) {
-            let plain = '';
-            const map = [];
-
-            let i = 0;
-
-            while (i < raw.length) {
-                // 跳过 （かな）
-                if (raw[i] === '（') {
-                    const close = raw.indexOf('）', i + 1);
-
-                    if (close !== -1) {
-                        const inside = raw.slice(i + 1, close);
-
-                        if (/^[ぁ-んァ-ヶー\s]+$/.test(inside)) {
-                            i = close + 1;
-                            continue;
-                        }
-                    }
-                }
-
-                map.push(i);
-                plain += raw[i];
-                i++;
-            }
-
-            return {
-                plain,
-                map
-            };
+        // Map each unannotated character back to the original display text.
+        // map[plainEnd] skips any reading attached to the final character.
+        const map = [];
+        let pos = 0;
+        for (const match of rawText.matchAll(japaneseFuriganaPattern())) {
+            while (pos < match.index) map.push(pos++);
+            pos = match.index + match[0].length;
         }
-
-        const { plain, map } = buildPlainTextMap(rawText);
+        while (pos < rawText.length) map.push(pos++);
+        const plain = map.map(index=>rawText[index]).join('');
 
         const verbs = [...verbData]
             .filter(v =>
@@ -7670,45 +7542,7 @@ async function saveManualStudySession() {
 
                 if (rawStart === undefined) break;
 
-                let rawEnd;
-
-                if (plainEnd < map.length) {
-                    rawEnd = map[plainEnd];
-                } else {
-                    rawEnd = rawText.length;
-                }
-
-                /*
-                 * 如果最后一个汉字后紧跟自己的振假名，
-                 * 把这个 （かな） 也包含进点击区域。
-                 */
-                if (rawEnd < rawText.length) {
-                    const possibleRubyStart = rawEnd;
-
-                    if (
-                        rawText[possibleRubyStart] === '（'
-                    ) {
-                        const close = rawText.indexOf(
-                            '）',
-                            possibleRubyStart + 1
-                        );
-
-                        if (close !== -1) {
-                            const inside = rawText.slice(
-                                possibleRubyStart + 1,
-                                close
-                            );
-
-                            if (
-                                /^[ぁ-んァ-ヶー\s]+$/.test(
-                                    inside
-                                )
-                            ) {
-                                rawEnd = close + 1;
-                            }
-                        }
-                    }
-                }
+                const rawEnd = map[plainEnd] ?? rawText.length;
 
                 matches.push({
                     rawStart,
@@ -7833,17 +7667,17 @@ async function saveManualStudySession() {
         try {
             const parsed = JSON.parse(raw);
 
-            return {
-                cleanText: before,
-                verbs: Array.isArray(parsed) ? parsed : []
-            };
-        } catch (e) {
-            console.error('WOI verb JSON parse failed:', e);
-            return {
-                cleanText: before,
-                verbs: []
-            };
+            if (Array.isArray(parsed)) {
+                const verbs = parsed.filter(v =>
+                    typeof v?.surface_form === 'string' && v.surface_form.trim() &&
+                    typeof v.dictionary_form === 'string' && v.dictionary_form.trim()
+                );
+                return { cleanText: before, verbs, verbWarning: verbs.length !== parsed.length };
+            }
+        } catch {
+            // Keep the vocabulary available for review even when its appendix is truncated.
         }
+        return { cleanText: before, verbs: [], verbWarning: true };
     }
 
 
@@ -7857,9 +7691,12 @@ function normalizeImportedVerb(v) {
 }
 
 
+function japaneseFuriganaPattern() {
+    return /[（(]([ぁ-んァ-ヶー\s]+)[）)]/gu;
+}
+
 function stripJapaneseFurigana(text) {
-    return String(text || '')
-        .replace(/（[ぁ-んァ-ヶー\s]+）/g, '');
+    return String(text || '').replace(japaneseFuriganaPattern(), '');
 }
 
 
@@ -7881,10 +7718,21 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             w.genJP || ''
         );
 
-        w.verbData = normalized.flatMap(v => {
+        const matches = new Map();
+        for (const v of normalized) {
             const sides = v.source==='orig'||v.source==='gen' ? [v.source] : ['orig','gen'];
-            return sides.filter(source=>{const sentence=source==='orig'?plainOrig:plainGen;return sentence.includes(v.surface_form)&&(!v.context||sentence.includes(stripJapaneseFurigana(v.context)));}).map(source=>({surface_form:v.surface_form,dictionary_form:v.dictionary_form,reading:v.reading,source}));
-        });
+            for (const source of sides) {
+                const sentence = source === 'orig' ? plainOrig : plainGen;
+                if (!sentence.includes(v.surface_form) ||
+                    (v.context && !sentence.includes(stripJapaneseFurigana(v.context)))) continue;
+                const {surface_form, dictionary_form, reading} = v;
+                const key = JSON.stringify([surface_form, dictionary_form, source]);
+                if (!matches.has(key) || (!matches.get(key).reading && reading)) {
+                    matches.set(key, {surface_form, dictionary_form, reading, source});
+                }
+            }
+        }
+        w.verbData = [...matches.values()];
     }
 
     return parsedWords;
@@ -7986,8 +7834,6 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         };
         const local=Array.isArray(item.verbs)?item.verbs:[];
         attachVerbsToImportedWords([w],[...local,...shared]);
-        const seen=new Set();
-        w.verbData=w.verbData.filter(v=>{const key=JSON.stringify([v.surface_form,v.dictionary_form,v.source]);if(seen.has(key))return false;seen.add(key);return true;});
         return w;
     });
     if(recovery)rows.importWarning=recovery.itemsComplete?'json-tail':'json-items';
@@ -8020,9 +7866,13 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             const jsonText = (fenced ? fenced[1] : cleanedText.replace(/^```(?:json)?[ \t]*\n/i, '').replace(/\n```[ \t]*$/, '')).trim();
             if (/^[\[{]/.test(jsonText)) {
                 const jsonWords=parseStructuredImportJSON(jsonText,newWord,extracted.verbs);
-                if(jsonWords)return jsonWords;
+                if(jsonWords){
+                    if(extracted.verbWarning)jsonWords.verbWarning=true;
+                    return jsonWords;
+                }
             }
         }
+        if(extracted.verbWarning)parsedWords.verbWarning=true;
         return attachVerbsToImportedWords(parsedWords, extracted.verbs);
     }
 
@@ -8054,18 +7904,21 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     content.textContent=meta.diagnostics.map(d=>`[${lang==='ja'?'区間':'Segment'} ${d.segment}] ${d.valid} ${lang==='ja'?'件有効':'valid'}\n`+d.incomplete.map(w=>`${w.word||'(unnamed)'}: ${w.missing.join(', ')}`).join('\n')+'\n\n'+d.raw).join('\n\n================================\n\n');
 }
     function showImportConfirm(candidate=null,lang=currentLang,limit=MAX_AI_IMPORT_WORDS) {
-        if(aiBusy && candidate===null || importWriting)return;
+        if(aiBusy && candidate===null || importWriting || wordsLoadFailed)return;
         const sourceText=document.getElementById('import-area').value;
         if(candidate===null&&isExplicitEmptyImport(sourceText)){pendingImportWords=[];pendingImportLang=null;setAIStatus(lang==='ja'?'抽出結果は0件です。保存する項目はありません。':'The extraction result contains 0 items. Nothing to save.');return;}
         const raw=candidate || parseAIImportWords(sourceText);
-        const existing=new Set(words.filter(w=>!w.deleted).map(w=>normalizeWordKey(stripImportNumber(w.word))));
+        const existing=new Set(words.filter(w=>!w.deleted).map(w=>importTermKey(w.word,lang)));
         let duplicate=0,invalid=0,overflow=0;const accepted=[];
-        for(const original of raw){const w={...original,word:stripImportNumber(original.word)};if(!validImportWord(w)){invalid++;continue;}const key=normalizeWordKey(w.word);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
+        for(const original of raw){const w={...original,word:stripImportNumber(original.word)};if(!validImportWord(w)){invalid++;continue;}const key=importTermKey(w.word,lang);if(!key||existing.has(key)){duplicate++;continue;}if(accepted.length>=limit){overflow++;continue;}existing.add(key);accepted.push(w);}
         pendingImportWords=accepted;pendingImportLang=lang;
         let summary=accepted.length||duplicate||invalid||overflow ? (currentLang==='ja'?`新規：${accepted.length} · 重複：${duplicate} · 不完全：${invalid}${overflow?' · 上限超過：'+overflow:''}`:`New: ${accepted.length} · Duplicate: ${duplicate} · Incomplete: ${invalid}${overflow?' · Over limit: '+overflow:''}`) : (currentLang==='ja'?'読み取れる項目がありません。':'No items recognized.');
         if(lang==='ja'){
             const missingCount=accepted.filter(w=>{const x=japaneseImportReadingIssues(w);return x.orig.length||x.gen.length;}).length;
             if(missingCount)summary+='\n⚠ 振り仮名が不足している項目：'+missingCount+'件（プレビューで確認）';
+        }
+        if(raw.verbWarning){
+            summary+='\n⚠ '+(lang==='ja'?'【WOI_VERBS_JSON】に読み取れない動詞データがあります。保存前に形式を確認してください。':'Some 【WOI_VERBS_JSON】 data could not be read. Check the appendix before saving.');
         }
         if(raw.importWarning){
             const warning=lang==='ja'?(raw.importWarning==='json-tail'?'AIの出力末尾が不完全です。読み取れた単語を表示します。動詞データが不足している可能性があります。':'AIの出力が途中で終了しました。完成した項目のみ表示します。未生成・不完全な項目は保存されません。'):(raw.importWarning==='json-tail'?'AI output ended incompletely. Recovered complete items; verb data may be missing.':'AI output ended early. Only complete recovered items are shown; unfinished items will not be saved.');
@@ -8102,29 +7955,37 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         showImportConfirm();
     }
 
+    const editableWordFields = ['word', 'origJP', 'origCN', 'genJP', 'genCN'];
     function renderLib() {
         const body = document.getElementById('lib-body');
-        body.innerHTML = words.filter(w => !w.deleted).map((w, i) => {
-            const idx = words.indexOf(w);
-            return `<tr>
-                <td><input class="lib-input" value="${escapeHtml(w.word)}" onchange="words[${idx}].word=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${escapeHtml(w.origJP)}" onchange="words[${idx}].origJP=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${escapeHtml(w.origCN)}" onchange="words[${idx}].origCN=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${escapeHtml(w.genJP)}" onchange="words[${idx}].genJP=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><input class="lib-input" value="${escapeHtml(w.genCN)}" onchange="words[${idx}].genCN=this.value;save();syncWordToCloud(words[${idx}]);"></td>
-                <td><button onclick="deleteWordFromLib(${idx})" class="btn-danger">${t('hintDelete')}</button></td>
-            </tr>`;
-        }).join('');
+        body.innerHTML = words.map((w, idx) => w.deleted ? '' : `<tr>
+            ${editableWordFields.map(field=>`<td><input class="lib-input" value="${escapeHtml(w[field])}" onchange="editLibraryField(${idx}, '${field}', this)"></td>`).join('')}
+            <td><button onclick="deleteWordFromLib(${idx})" class="btn-danger">${t('hintDelete')}</button></td>
+        </tr>`).join('');
+    }
+
+    async function editLibraryField(index, field, input) {
+        const word = words[index];
+        if (!word || languageBusy || libraryWriting || !editableWordFields.includes(field)) return;
+        const write = saveWordChanges(word, {[field]:input.value});
+        libraryEdits.add(write);
+        input.disabled = true;
+        try {
+            if (!await write) input.value = word[field] ?? '';
+        } finally {
+            libraryEdits.delete(write);
+            input.disabled = false;
+        }
     }
 
     async function deleteWordFromLib(index) {
-        if (!confirm(t('deleteConfirm'))) return;
-        words[index].deleted = true;
-        await syncWordToCloud(words[index]);
-        save(); renderLib();
+        if (languageBusy || libraryWriting || !words[index] || !confirm(t('deleteConfirm'))) return;
+        libraryWriting = true;
+        try {
+            if (!await waitForLibraryEdits()) return;
+            if (await saveWordChanges(words[index], {deleted:true})) renderLib();
+        } finally { libraryWriting = false; }
     }
-
-
 
     function normalizeWordKey(word) {
         return (word || '')
@@ -8142,6 +8003,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
 
     async function removeAbnormalWords() {
+    if (languageBusy || libraryWriting || !await waitForLibraryEdits()) return;
     const abnormal = new Set();
 
     // 1. 任意核心字段为 null / undefined
@@ -8193,24 +8055,32 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         return;
     }
 
-    for (const w of targets) {
-        w.deleted = true;
-        await syncWordToCloud(w);
-    }
-
-    save();
-    renderLib();
-    prepareSession();
-    renderQuiz();
-
-    alert(`已删除 ${targets.length} 条异常数据`);
+    if (languageBusy || libraryWriting) return;
+    libraryWriting = true;
+    let removed = 0;
+    try {
+        for (const w of targets) {
+            if (!await saveWordChanges(w, {deleted:true})) break;
+            removed++;
+        }
+        renderLib();
+        prepareSession();
+        alert(`已删除 ${removed} 条异常数据`);
+    } finally { libraryWriting = false; }
 }
     
+    function resourceURL(value) {
+        try {
+            const url = new URL(value);
+            return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+        } catch { return ''; }
+    }
+
     function renderLinks() {
         const list = document.getElementById('link-list');
         list.innerHTML = favLinks.map((link, i) => `
             <div style="display:flex; align-items:center; background:#fff; border:1px solid var(--line); border-radius:4px; padding:2px 8px;">
-                <a href="${link.url}" target="_blank" style="text-decoration:none; color:var(--woi-dynamic); font-weight:bold; font-size:14px; margin-right:8px;">${link.name}</a>
+                <a href="${escapeHtml(resourceURL(link.url))}" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:var(--woi-dynamic); font-weight:bold; font-size:14px; margin-right:8px;">${escapeHtml(link.name)}</a>
                 <span onclick="removeLink(${i})" style="cursor:pointer; color:var(--line);">×</span>
             </div>`).join('');
     }
@@ -8219,7 +8089,9 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         const n = document.getElementById('link-name').value; 
         let u = document.getElementById('link-url').value;
         if (!n || !u) return; 
-        if (!u.startsWith('http')) u = 'https://' + u;
+        u = u.trim();
+        u = resourceURL(/^https?:\/\//i.test(u) ? u : 'https://' + u);
+        if (!u) { alert(currentLang === 'ja' ? 'URLを確認してください。' : 'Please check the URL.'); return; }
         
         // 保存到云端
         await saveResourceToCloud(n, u);
@@ -8265,13 +8137,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
                     text: w.origJP.trim(),
                     trans: (w.origCN || '').trim(),
                     word: w.word || '',
-
-                    verbData:
-                        Array.isArray(w.verbData)
-                            ? w.verbData.filter(v =>
-                                v.source === 'orig'
-                            )
-                            : []
+                    verbData: sentenceVerbs(w,'orig')
                 });
             }
 
@@ -8285,13 +8151,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
                     text: w.genJP.trim(),
                     trans: (w.genCN || '').trim(),
                     word: w.word || '',
-
-                    verbData:
-                        Array.isArray(w.verbData)
-                            ? w.verbData.filter(v =>
-                                v.source === 'gen'
-                            )
-                            : []
+                    verbData: sentenceVerbs(w,'gen')
                 });
             }
         }
@@ -8576,9 +8436,9 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         if (currentLang === 'ja') {
             return text
                 // 优先使用已标注的假名读音：先生（せんせい）→ せんせい
-                .replace(/([一-龯々〆ヵヶ]+)（([ぁ-んァ-ヶー\s]+)）/g, '$2')
+                .replace(/([一-龯々〆ヵヶ]+)[（(]([ぁ-んァ-ヶー\s]+)[）)]/gu, '$2')
                 // 若仍有单独的假名括号，则保留括号中的读音
-                .replace(/（([ぁ-んァ-ヶー\s]+)）/g, '$1');
+                .replace(japaneseFuriganaPattern(), '$1');
         }
 
         return text;
@@ -8670,7 +8530,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         }
 
         const word = session.queue[session.currentIndex];
-        if (!word || !sentenceAutoSpeak) return;
+        if (!word || !sentenceAutoSpeak || document.getElementById('panel-learn')?.classList.contains('hidden')) return;
 
         if (session.phase === 'PREVIEW') {
             const sentences=learningSentenceSides(word).map(side=>word[side+'JP']);
@@ -8929,7 +8789,15 @@ const item = sentenceSession.items[sentenceSession.index];
         renderSentence(true);
     }
 
-    function showPanel(p,preserveSentenceRound=false) { 
+    function showPanel(p,preserveSentenceRound=false) {
+        if (learningAdvanceBusy || libraryWriting) return;
+        if (p !== 'learn' && pendingMobileDelete) commitPendingMobileDelete();
+        if (libraryEdits.size) {
+            waitForLibraryEdits().then(ok => {
+                if (ok && !languageBusy) showPanel(p,preserveSentenceRound);
+            });
+            return;
+        }
         cancelSentenceAutoNext();
         // 切换页面时取消待执行的语音定时器 + 立即停止当前语音
         if (learningSpeechTimer) {
@@ -9049,52 +8917,61 @@ const item = sentenceSession.items[sentenceSession.index];
 
     async function finishWord() {
         const w = session.queue[session.currentIndex];
-        if(!w||w.deleted)return;
-        const now = Date.now();
-        let stat = 'rel';
-
+        if (!w || w.deleted) return false;
+        const changes = {nextTime: Date.now() + 86400000};
+        let stat;
         if (w.status === 'new') {
-            w.status = 'review';
-            w.nextTime = now + 86400000;
+            changes.status = 'review';
             stat = 'new';
         } else if (w.status === 'review') {
-            w.status = 'relearn';
-            w.count = 1;
-            w.nextTime = now + 86400000;
+            changes.status = 'relearn';
+            changes.count = 1;
             stat = 'rev';
         } else {
-            w.count++;
-            w.nextTime = now + (Math.pow(2, Math.min(7,w.count)) * 86400000);
-            if (w.count >= 7) w.status = 'mastered';
+            changes.count = w.count + 1;
+            changes.nextTime = Date.now() + 2 ** Math.min(7, changes.count) * 86400000;
+            if (changes.count >= 7) changes.status = 'mastered';
             stat = 'rel';
         }
-
-        save();
-        await syncWordToCloud(w);
+        if (!await saveWordChanges(w, changes)) return false;
         try {
             await incrementDailyStat(stat);
         } catch (e) {
             console.error('同步 daily_stats 计数失败:', e);
             await loadDailyLogFromCloud();
         }
+        return true;
     }
 
-    function saveQuickEdit() {
+    async function saveQuickEdit() {
         const w = session.queue[session.currentIndex];
-        w.word = document.getElementById('edit-word').value; 
-        w.genJP = document.getElementById('edit-genJP').value;
-        w.genCN = document.getElementById('edit-genCN').value; 
-        w.origJP = document.getElementById('edit-origJP').value;
-        w.origCN = document.getElementById('edit-origCN').value; 
-        save(); syncWordToCloud(w); renderQuiz();
+        if (!w || languageBusy || learningAdvanceBusy) return;
+        const changes = {};
+        for (const field of editableWordFields) {
+            const value = document.getElementById('edit-' + field).value;
+            if (value !== (w[field] ?? '')) changes[field] = value;
+        }
+        learningAdvanceBusy = true;
+        const editor = document.getElementById('quick-edit');
+        editor.inert = true;
+        try {
+            if (!Object.keys(changes).length || await saveWordChanges(w, changes)) renderQuiz();
+        } finally {
+            editor.inert = false;
+            learningAdvanceBusy = false;
+        }
     }
 
-    function exportData() {
-        const blob = new Blob([JSON.stringify({words, settings}, null, 2)], { type: 'application/json' });
+    async function exportData() {
+        if (wordsLoadFailed || libraryWriting || languageBusy) return;
+        const source = words;
+        if (!await waitForLibraryEdits() || languageBusy || source !== words) return;
+        const blob = new Blob([JSON.stringify({lang:currentLang, words, settings}, null, 2)], { type: 'application/json' });
         const a = document.createElement('a'); 
         a.href = URL.createObjectURL(blob);
         a.download = `${getLanguageConfig(currentLang).shortLabel}_Library_${new Date().toLocaleDateString()}.json`; 
         a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     
     // 将当前语言词库在 Supabase 中的有效记录统一标记为 deleted=true。
@@ -9114,55 +8991,82 @@ const item = sentenceSession.items[sentenceSession.index];
 }
 
 
-    async function importData(event) {
-        const file = event.target.files && event.target.files[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-            try {
-                const d = JSON.parse(e.target.result);
-                if (!d || !Array.isArray(d.words)) {
-                    throw new Error('备份文件格式不正确：缺少 words 数组');
-                }
-
-                // “恢复备份”按替换当前词库处理：
-                // 先清掉当前语言云端有效词，再将备份逐条写回 Supabase。
-                await clearCurrentLanguageCloudWords();
-
-                words = d.words;
-                for (const w of words) {
-                    if (!w.id) w.id = crypto.randomUUID();
-                    if (typeof w.deleted !== 'boolean') w.deleted = false;
-                    if (!w.status) w.status = 'new';
-                    if (!w.nextTime) w.nextTime = Date.now();
-                    if (typeof w.count !== 'number') w.count = 0;
-                    await syncWordToCloud(w);
-                }
-
-                save();
-                alert(currentLang === 'ja'
-                    ? `バックアップを復元しました（${words.filter(w => !w.deleted).length}語）`
-                    : `备份恢复完成，共恢复 ${words.filter(w => !w.deleted).length} 个有效词汇`);
-                location.reload();
-            } catch (err) {
-                console.error('恢复备份失败:', err);
-                alert((currentLang === 'ja' ? 'バックアップの復元に失敗しました：' : '恢复备份失败：') + err.message);
-            } finally {
-                event.target.value = '';
+    function backupRows(backup, lang) {
+        if (backup?.lang && backup.lang !== lang) throw new Error('备份语言与当前词库不符');
+        if (!Array.isArray(backup?.words)) throw new Error('备份文件缺少 words 数组');
+        const ids = new Set();
+        const rows = [];
+        for (const word of backup.words) {
+            if (word?.deleted === true) continue;
+            if (!word || typeof word.word !== 'string' || !word.word.trim()) throw new Error('备份中有无效词条');
+            const id = word.id || woiUUID();
+            if (ids.has(id)) throw new Error('备份中有重复的词条 ID');
+            ids.add(id);
+            const row = {id, user_id:currentUser.id, word:word.word, deleted:false};
+            for (const key of ['origJP','genJP','origCN','genCN']) {
+                const column = wordColumns[key];
+                const value = Object.hasOwn(word,key) ? word[key] : word[column];
+                if (value !== null && typeof value !== 'string') throw new Error('备份词条缺少句子或翻译');
+                row[column] = value;
             }
-        };
-        reader.onerror = () => {
-            alert(currentLang === 'ja' ? 'バックアップファイルを読み込めません' : '无法读取备份文件');
-            event.target.value = '';
-        };
-        reader.readAsText(file);
+            const next = Object.hasOwn(word,'nextTime') ? word.nextTime : word.next_time;
+            row.next_time = next == null ? null : new Date(next).toISOString();
+            row.status = word.status || 'new';
+            row.review_count = word.count ?? word.review_count ?? 0;
+            if (!Number.isSafeInteger(row.review_count) || row.review_count < 0) throw new Error('无效学习次数');
+            if (lang === 'ja') {
+                row.verb_data = word.verbData ?? word.verb_data ?? [];
+                if (!Array.isArray(row.verb_data)) throw new Error('无效动词数据');
+            }
+            rows.push(row);
+        }
+        if (!rows.length) throw new Error('备份中没有有效词条，已取消恢复');
+        return rows;
     }
-    
-    async function clearAllData() {
-        if (!confirm(t('clearConfirm'))) return;
 
+    async function restoreWordRows(rows, lang) {
+        // A single batch contains both the replacement and the soft deletions.
+        // A rejected write therefore cannot leave a half-cleared library.
+        const ids = new Set(rows.map(row=>row.id));
+        const columns = Object.keys(rows[0]);
+        const old = await fetchActiveWords(lang);
+        const retired = old.filter(w=>!ids.has(w.id)).map(w=>
+            Object.fromEntries(columns.map(key=>[key, key === 'deleted' ? true : w[key]])));
+        const {error} = await sb.from(getTableName(lang)).upsert([...rows, ...retired]);
+        if (error) throw error;
+    }
+
+    async function importData(event) {
+        const file = event.target.files?.[0];
+        if (!file || languageBusy || libraryWriting || wordsLoadFailed) return;
+        const lang = currentLang;
+        libraryWriting = true;
+        const panel = document.getElementById('panel-lib');
+        panel.inert = true;
         try {
+            if (!await waitForLibraryEdits()) return;
+            const rows = backupRows(JSON.parse(await file.text()), lang);
+            const name = getLanguageConfig(lang).name;
+            if (!confirm(lang === 'ja' ? `日本語の単語帳をバックアップの ${rows.length} 語に置き換えますか？` :
+                `Replace your ${name} vocabulary with ${rows.length} words from this backup?`)) return;
+            await restoreWordRows(rows, lang);
+            alert(lang === 'ja' ? `バックアップを復元しました（${rows.length}語）` : `Restored ${rows.length} words.`);
+            location.reload();
+        } catch (err) {
+            console.error('恢复备份失败:', err);
+            alert((lang === 'ja' ? 'バックアップの復元に失敗しました。' : 'Restore failed. ') + err.message);
+        } finally {
+            libraryWriting = false;
+            panel.inert = false;
+            event.target.value = '';
+        }
+    }
+
+    async function clearAllData() {
+        if (languageBusy || libraryWriting || wordsLoadFailed || !confirm(t('clearConfirm'))) return;
+        libraryWriting = true;
+        try {
+            if (!await waitForLibraryEdits()) return;
             const deletedCount = await clearCurrentLanguageCloudWords();
 
             // 云端成功后再清空前端，避免“页面看起来清空了但云端失败”的假成功
@@ -9178,7 +9082,7 @@ const item = sentenceSession.items[sentenceSession.index];
         } catch (err) {
             console.error('清空词库失败:', err);
             alert((currentLang === 'ja' ? '単語帳の削除に失敗しました：' : '清空词库失败：') + err.message);
-        }
+        } finally { libraryWriting = false; }
     }
     
     async function savePrompt() { 
@@ -9205,6 +9109,7 @@ const item = sentenceSession.items[sentenceSession.index];
     async function safeCopy(text){try{await navigator.clipboard.writeText(text);return true;}catch(e){const temp=document.createElement('textarea');temp.value=text;temp.style.position='fixed';temp.style.opacity='0';document.body.appendChild(temp);temp.select();let ok=false;try{ok=document.execCommand('copy');}catch(e){}temp.remove();return ok;}}
     async function copyPrompt(e){if(aiBusy||importWriting)return;const area=document.getElementById('import-area');const text=area.value.trim();const prompt=document.getElementById('prompt-content').value.trim();const request=text?buildAIImportPrompt(prompt,text):fixJapanesePrompt(prompt);const btn=e.currentTarget||e.target;if(await safeCopy(request)){rememberImport(text);if(area.value.trim()===text)area.value='';btn.textContent=t('copied');setTimeout(()=>btn.textContent=t('btnCopy'),1000);setAIStatus('Copied. Paste AI result here; Restore retrieves original.');}else setAIStatus('Copy failed. Original retained.',true);}
     async function aiImport(){
+        if (wordsLoadFailed) return;
         if(aiBusy||importWriting||document.getElementById('import-confirm-modal').classList.contains('show'))return;
         captureAIConfig();const c={...apiConfig}, lang=currentLang, area=document.getElementById('import-area'), text=area.value.trim(), prompt=document.getElementById('prompt-content').value.trim(), btn=document.getElementById('ai-import-button');
         if(!text){setAIStatus(currentLang==='ja'?'入力欄が空です。':'Text is empty.',true);return;}
@@ -9390,6 +9295,7 @@ async function loginWoi(event) {
 
 
 async function startWoi() {
+    setLanguageBusy(true);
     try {
         const {
             data: { session }
@@ -9413,6 +9319,13 @@ async function startWoi() {
     } catch (error) {
         console.error('Woi initialization failed:', error);
         alert('Woi initialization failed: ' + error.message);
+    } finally {
+        setLanguageBusy(false);
+    }
+    if (requestedLang) {
+        const lang = requestedLang;
+        requestedLang = null;
+        await switchLang(lang);
     }
 }
 

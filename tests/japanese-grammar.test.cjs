@@ -110,7 +110,7 @@ test('all executable rules have unique IDs, sources, typed transitions and examp
 
 test('the actual U-tree renderer lights only complete matches', () => {
     const html = readFileSync(resolve(__dirname,'../WOi.html'),'utf8');
-    assert.match(html,/<script src="\.\/japanese-grammar\.js"><\/script>/);
+    assert.ok(html.includes(`<script src="./japanese-grammar.js?v=${grammar.version}"></script>`));
     const start = html.indexOf('    const VERB_MEMORY_ORDER');
     const end = html.indexOf('    let verbTreeRequestId',start);
     assert.ok(start >= 0 && end > start);
