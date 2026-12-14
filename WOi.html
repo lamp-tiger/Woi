@@ -8296,19 +8296,22 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
 
     // Never allow Japanese speech to fall through to a non-Japanese default.
     function isJapanVoice(voice){
-        return String(voice?.lang||'').trim().replace(/_/g,'-').toLowerCase()==='ja-jp';
+        const lang=String(voice?.lang||'').trim().replace(/_/g,'-').toLowerCase();
+        return lang==='ja-jp'||lang==='ja';
     }
     function getPreferredJapaneseVoice(){
         const voices=speechSynthesis.getVoices().filter(isJapanVoice);
         if(!voices.length)return null;
+        const jpExact=voices.filter(v=>String(v?.lang||'').trim().replace(/_/g,'-').toLowerCase()==='ja-jp');
+        const pool=jpExact.length?jpExact:voices;
         const ua=navigator.userAgent||'';
         const edge=/Edg(?:A|iOS)?\//i.test(ua);
         const chrome=/Chrome|CriOS/i.test(ua)&&!edge;
-        const keita=voices.find(v=>/keita|圭太/i.test(v.name||''));
-        const nanami=voices.find(v=>/nanami|七海/i.test(v.name||''));
-        const google=voices.find(v=>/Google.*(?:日本語|Japanese)/i.test(v.name||''));
-        const natural=voices.find(v=>/natural|自然/i.test(v.name||''));
-        return (chrome?(google||keita||nanami):(keita||nanami||google))||natural||voices.find(v=>v.default)||voices[0];
+        const keita=pool.find(v=>/keita|圭太/i.test(v.name||''));
+        const nanami=pool.find(v=>/nanami|七海/i.test(v.name||''));
+        const google=pool.find(v=>/Google.*(?:日本語|Japanese)/i.test(v.name||''));
+        const natural=pool.find(v=>/natural|自然/i.test(v.name||''));
+        return (chrome?(google||keita||nanami):(keita||nanami||google))||natural||pool.find(v=>v.default)||pool[0];
     }
     function setJapaneseSpeechNotice(message=''){
         const el=document.getElementById('woi-speech-notice');
@@ -8321,7 +8324,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
     function primeSpeechVoices(){
         if(!('speechSynthesis' in window))return;
-        try{speechSynthesis.getVoices();}catch(e){console.warn('Speech voices unavailable',e);}
+        try{waitForVoices(1000);}catch(e){console.warn('Speech voices unavailable',e);}
     }
 
     let lastEnglishVoiceName = '';
@@ -8332,7 +8335,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         if (englishVoices.length === 0) return null;
 
         const ua = navigator.userAgent || '';
-        const isEdge = /Edg\//.test(ua);
+        const isEdge = /Edg(?:A|iOS)?\//.test(ua);
         const isChrome = /Chrome\//.test(ua) && !isEdge;
         let candidates = [];
 
@@ -8444,73 +8447,204 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         return text;
     }
 
-    function speakText(text) {
-        if (!('speechSynthesis' in window) || !text) return;
+    let speechGeneration = 0;
+    let activeUtterance = null;
+    let speechSpeakDelayTimer = null;
+    let lastSpeechCancelAt = 0;
+    let speechUnlocked = false;
+    let voicesReadyPromise = null;
 
-        const myGeneration=++speechGeneration;
-        speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(cleanTextForSpeech(text));
-        utterance.rate = sentenceSpeechRate;
-
-        if(configureUtteranceVoice(utterance)===false)return;
-        if(currentLang==='ja')utterance.onerror=event=>{
-            if(myGeneration===speechGeneration&&!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
-        };
-        speechSynthesis.speak(utterance);
+    function clearSpeechDelayTimer() {
+        if (speechSpeakDelayTimer !== null) {
+            clearTimeout(speechSpeakDelayTimer);
+            speechSpeakDelayTimer = null;
+        }
     }
 
-    let speechGeneration = 0;
+    function cancelNativeSpeech() {
+        if (!('speechSynthesis' in window)) return false;
+        const wasBusy = speechSynthesis.speaking || speechSynthesis.pending;
+        speechSynthesis.cancel();
+        if (wasBusy) lastSpeechCancelAt = Date.now();
+        return wasBusy;
+    }
+
+    // 首次点击/触摸时同步解锁手机 Edge 的语音通道
+    function unlockSpeechEngine() {
+        if (speechUnlocked || !('speechSynthesis' in window)) return;
+        speechUnlocked = true;
+        try {
+            speechSynthesis.getVoices();
+            if (speechSynthesis.paused) speechSynthesis.resume();
+            const silent = new SpeechSynthesisUtterance('');
+            silent.volume = 0;
+            speechSynthesis.speak(silent);
+        } catch (e) {}
+    }
+    ['pointerdown', 'touchstart', 'click'].forEach(evt => {
+        window.addEventListener(evt, unlockSpeechEngine, { once: true, passive: true });
+    });
+
+    // 从后台切回 Edge 时解除假死状态
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && 'speechSynthesis' in window) {
+            try {
+                if (speechSynthesis.paused) speechSynthesis.resume();
+                if (!speechSynthesis.speaking) speechSynthesis.cancel();
+            } catch (e) {}
+        }
+    });
+
+    // 等待异步语音包加载完成，避免冷启动或休眠后 getVoices() 为空
+    function waitForVoices(timeoutMs = 800) {
+        if (!('speechSynthesis' in window)) return Promise.resolve([]);
+        const current = speechSynthesis.getVoices();
+        if (current.length > 0) return Promise.resolve(current);
+        if (voicesReadyPromise) return voicesReadyPromise;
+
+        voicesReadyPromise = new Promise(resolve => {
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                speechSynthesis.removeEventListener?.('voiceschanged', onVoicesChanged);
+                voicesReadyPromise = null;
+                resolve(speechSynthesis.getVoices());
+            };
+            const onVoicesChanged = () => {
+                if (speechSynthesis.getVoices().length > 0) finish();
+            };
+            speechSynthesis.addEventListener?.('voiceschanged', onVoicesChanged);
+            setTimeout(finish, timeoutMs);
+        });
+        return voicesReadyPromise;
+    }
+
+    // 统一安全发声：防 GC + cancel 缓冲 + resume 唤醒 + Online 音色失败自动降级本地音色
+    function safeSpeakUtterance(text, myGeneration, { onEnd, onError, needCancel = true } = {}) {
+        if (!('speechSynthesis' in window) || !text) return false;
+        const cleaned = cleanTextForSpeech(text);
+        if (!cleaned) return false;
+
+        const run = () => {
+            if (myGeneration !== speechGeneration) return;
+            const utterance = new SpeechSynthesisUtterance(cleaned);
+            utterance.rate = sentenceSpeechRate;
+            if (configureUtteranceVoice(utterance) === false) return;
+
+            activeUtterance = utterance;
+            let retriedLocal = false;
+
+            utterance.onend = event => {
+                if (activeUtterance === utterance) activeUtterance = null;
+                if (myGeneration !== speechGeneration) return;
+                if (typeof onEnd === 'function') onEnd(event);
+            };
+            utterance.onerror = event => {
+                if (activeUtterance === utterance) activeUtterance = null;
+                if (myGeneration !== speechGeneration) return;
+                if (['canceled', 'interrupted'].includes(event?.error)) return;
+
+                // Edge 云端 Online 音色偶发断连时，降级到同语言本地音色重试一次
+                if (!retriedLocal && utterance.voice && /Online/i.test(utterance.voice.name || '')) {
+                    retriedLocal = true;
+                    const localVoice = speechSynthesis.getVoices().find(v => {
+                        if (!v.localService) return false;
+                        if (currentLang === 'ja') return isJapanVoice(v);
+                        return (v.lang || '').replace(/_/g, '-').toLowerCase().startsWith(currentLang);
+                    });
+                    if (localVoice || currentLang !== 'ja') {
+                        const fallback = new SpeechSynthesisUtterance(cleaned);
+                        fallback.rate = sentenceSpeechRate;
+                        fallback.lang = localVoice?.lang || utterance.lang;
+                        if (localVoice) fallback.voice = localVoice;
+                        activeUtterance = fallback;
+                        fallback.onend = utterance.onend;
+                        fallback.onerror = e => {
+                            if (activeUtterance === fallback) activeUtterance = null;
+                            if (typeof onError === 'function') onError(e);
+                        };
+                        speechSynthesis.speak(fallback);
+                        return;
+                    }
+                }
+                if (typeof onError === 'function') onError(event);
+            };
+
+            try {
+                if (speechSynthesis.paused) speechSynthesis.resume();
+                speechSynthesis.speak(utterance);
+            } catch (e) {
+                if (typeof onError === 'function') onError({ error: 'synthesis-failed' });
+            }
+        };
+
+        const scheduleRun = () => {
+            if (myGeneration !== speechGeneration) return;
+            clearSpeechDelayTimer();
+            if (needCancel) {
+                cancelNativeSpeech();
+                if (speechSynthesis.paused) speechSynthesis.resume();
+            }
+            const elapsed = Date.now() - lastSpeechCancelAt;
+            if (elapsed < 60) {
+                speechSpeakDelayTimer = setTimeout(() => {
+                    speechSpeakDelayTimer = null;
+                    run();
+                }, 60 - elapsed);
+            } else {
+                run();
+            }
+        };
+
+        if (speechSynthesis.getVoices().length === 0) {
+            waitForVoices().then(scheduleRun);
+        } else {
+            scheduleRun();
+        }
+        return true;
+    }
+
+    function speakText(text) {
+        if (!('speechSynthesis' in window) || !text) return;
+        const myGeneration = ++speechGeneration;
+        safeSpeakUtterance(text, myGeneration, {
+            needCancel: true,
+            onError: () => {
+                if (currentLang === 'ja') japaneseSpeechUnavailable();
+            }
+        });
+    }
 
     function stopAllSpeech() {
         cancelSentenceAutoGesture();
         cancelSentenceAutoNext();
+        clearSpeechDelayTimer();
+        activeUtterance = null;
         speechGeneration++;
-        if('speechSynthesis' in window)speechSynthesis.cancel();
+        cancelNativeSpeech();
     }
 
     function speakTextSequence(texts) {
-
         if (!('speechSynthesis' in window)) return;
-
-        const validTexts =
-            (texts || []).filter(Boolean);
-
+        const validTexts = (texts || []).filter(Boolean);
         if (validTexts.length === 0) return;
 
-
-        // 开始新的一轮朗读
-        speechGeneration++;
-
-        const myGeneration =
-            speechGeneration;
-
-        speechSynthesis.cancel();
-
+        const myGeneration = ++speechGeneration;
         let index = 0;
 
-        const speakNext = () => {
-
-            // 页面已经切换 / 朗读已被取消
-            if (
-                myGeneration !== speechGeneration
-            ) {
-                return;
-            }
-
-            if (index >= validTexts.length) return;
-            const utterance = new SpeechSynthesisUtterance(cleanTextForSpeech(validTexts[index++]));
-            utterance.rate = sentenceSpeechRate;
-
-            if(configureUtteranceVoice(utterance)===false)return;
-
-            utterance.onend = speakNext;
-            if(currentLang==='ja')utterance.onerror=event=>{
-                if(myGeneration===speechGeneration&&!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
-            };
-            speechSynthesis.speak(utterance);
+        const speakNext = (isFirst = false) => {
+            if (myGeneration !== speechGeneration || index >= validTexts.length) return;
+            safeSpeakUtterance(validTexts[index++], myGeneration, {
+                needCancel: isFirst,
+                onEnd: () => speakNext(false),
+                onError: () => {
+                    if (currentLang === 'ja') japaneseSpeechUnavailable();
+                }
+            });
         };
 
-        speakNext();
+        speakNext(true);
     }
 
     function speakLearningSentence(type) {
@@ -8518,7 +8652,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         if (!word) return;
         if (type === 'orig') speakText(word.origJP);
         else if (type === 'gen') speakText(word.genJP);
-        else if (type === 'both') speakTextSequence(learningSentenceSides(word).map(side=>word[side+'JP']));
+        else if (type === 'both') speakTextSequence(learningSentenceSides(word).map(side => word[side + 'JP']));
     }
 
     let learningSpeechTimer = null;
@@ -8533,8 +8667,8 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         if (!word || !sentenceAutoSpeak || document.getElementById('panel-learn')?.classList.contains('hidden')) return;
 
         if (session.phase === 'PREVIEW') {
-            const sentences=learningSentenceSides(word).map(side=>word[side+'JP']);
-            if(!sentences.length)return;
+            const sentences = learningSentenceSides(word).map(side => word[side + 'JP']);
+            if (!sentences.length) return;
             learningSpeechTimer = setTimeout(() => {
                 speakTextSequence(sentences);
             }, 80);
@@ -8555,79 +8689,79 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
 
     function getSentenceAutoToken() {
-        return {generation:sentenceAutoGeneration,index:sentenceSession.index,mode:sentenceAutoNextMode};
+        return { generation: sentenceAutoGeneration, index: sentenceSession.index, mode: sentenceAutoNextMode };
     }
     function isCurrentSentenceToken(token){
-        return !!token&&token.generation===sentenceAutoGeneration&&token.index===sentenceSession.index&&isSentencePanelVisible();
+        return !!token && token.generation === sentenceAutoGeneration && token.index === sentenceSession.index && isSentencePanelVisible();
     }
     function isCurrentSentenceAutoToken(token){
-        return isCurrentSentenceToken(token)&&sentenceAutoNextMode>0&&token.mode===sentenceAutoNextMode;
+        return isCurrentSentenceToken(token) && sentenceAutoNextMode > 0 && token.mode === sentenceAutoNextMode;
     }
     function cancelSentenceAutoGesture(){
-        if(sentenceAutoTapTimer!==null)clearTimeout(sentenceAutoTapTimer);
-        sentenceAutoTapTimer=null;
+        if(sentenceAutoTapTimer !== null) clearTimeout(sentenceAutoTapTimer);
+        sentenceAutoTapTimer = null;
     }
     function cancelSentenceAutoNext(){
-        for(const timer of [sentenceAutoNextTimer,sentenceRepeatTimer,sentenceSpeakStartTimer]){
-            if(timer!==null)clearTimeout(timer);
+        for(const timer of [sentenceAutoNextTimer, sentenceRepeatTimer, sentenceSpeakStartTimer]){
+            if(timer !== null) clearTimeout(timer);
         }
-        sentenceAutoNextTimer=null;sentenceRepeatTimer=null;sentenceSpeakStartTimer=null;
+        sentenceAutoNextTimer = null; sentenceRepeatTimer = null; sentenceSpeakStartTimer = null;
         sentenceAutoGeneration++;
     }
-    function scheduleSentenceAutoNext(delayMs,token){
-        if(!isCurrentSentenceAutoToken(token))return;
-        if(sentenceAutoNextTimer!==null)clearTimeout(sentenceAutoNextTimer);
-        sentenceAutoNextTimer=setTimeout(()=>{
-            sentenceAutoNextTimer=null;
-            if(!isCurrentSentenceAutoToken(token)||sentenceAutoTapTimer!==null)return;
+    function scheduleSentenceAutoNext(delayMs, token){
+        if(!isCurrentSentenceAutoToken(token)) return;
+        if(sentenceAutoNextTimer !== null) clearTimeout(sentenceAutoNextTimer);
+        sentenceAutoNextTimer = setTimeout(() => {
+            sentenceAutoNextTimer = null;
+            if(!isCurrentSentenceAutoToken(token) || sentenceAutoTapTimer !== null) return;
             nextSentence(false);
-        },delayMs);
+        }, delayMs);
     }
-    function speakCurrentSentence(onDone=null,repetitions=1,token=getSentenceAutoToken()){
-        if(!('speechSynthesis' in window)||!isCurrentSentenceToken(token))return false;
-        const item=sentenceSession.items[sentenceSession.index];
-        if(!item?.text)return false;
-        const myGeneration=++speechGeneration;
-        speechSynthesis.cancel();
-        const strictJapanese=currentLang==='ja';
-        const valid=()=>myGeneration===speechGeneration&&isCurrentSentenceToken(token);
-        const repeatCount=repetitions===2?2:1;
-        let completed=0;
-        function readOne(){
-            if(!valid())return false;
-            const utterance=new SpeechSynthesisUtterance(cleanTextForSpeech(item.text));
-            utterance.rate=sentenceSpeechRate;
-            if(configureUtteranceVoice(utterance)===false)return false;
-            let settled=false;
-            utterance.onend=()=>{
-                if(settled||!valid())return;
-                settled=true;completed++;
-                if(completed<repeatCount){
-                    sentenceRepeatTimer=setTimeout(()=>{
-                        sentenceRepeatTimer=null;
-                        readOne();
-                    },450);
-                }else if(typeof onDone==='function')onDone();
-            };
-            utterance.onerror=event=>{
-                if(settled||!valid())return;
-                settled=true;
-                if(strictJapanese&&!['canceled','interrupted'].includes(event?.error))japaneseSpeechUnavailable();
-                // Never turn a failed or canceled reading into a completed repetition.
-            };
-            speechSynthesis.speak(utterance);
-            return true;
+    function speakCurrentSentence(onDone = null, repetitions = 1, token = getSentenceAutoToken()){
+        if(!('speechSynthesis' in window) || !isCurrentSentenceToken(token)) return false;
+        const item = sentenceSession.items[sentenceSession.index];
+        if(!item?.text) return false;
+        const myGeneration = ++speechGeneration;
+        const strictJapanese = currentLang === 'ja';
+        const valid = () => myGeneration === speechGeneration && isCurrentSentenceToken(token);
+        const repeatCount = repetitions === 2 ? 2 : 1;
+        let completed = 0;
+
+        function readOne(isFirst = false){
+            if(!valid()) return false;
+            let settled = false;
+            return safeSpeakUtterance(item.text, myGeneration, {
+                needCancel: isFirst,
+                onEnd: () => {
+                    if(settled || !valid()) return;
+                    settled = true;
+                    completed++;
+                    if(completed < repeatCount){
+                        sentenceRepeatTimer = setTimeout(() => {
+                            sentenceRepeatTimer = null;
+                            readOne(false);
+                        }, 450);
+                    } else if(typeof onDone === 'function') {
+                        onDone();
+                    }
+                },
+                onError: () => {
+                    if(settled || !valid()) return;
+                    settled = true;
+                    if(strictJapanese) japaneseSpeechUnavailable();
+                }
+            });
         }
-        return readOne();
+        return readOne(true);
     }
     function beginCurrentSentenceAutoRead(){
-        const token=getSentenceAutoToken(),mode=sentenceAutoNextMode;
-        if(!mode||!isCurrentSentenceAutoToken(token))return false;
-        return speakCurrentSentence(()=>scheduleSentenceAutoNext(2000,token),mode,token);
+        const token = getSentenceAutoToken(), mode = sentenceAutoNextMode;
+        if(!mode || !isCurrentSentenceAutoToken(token)) return false;
+        return speakCurrentSentence(() => scheduleSentenceAutoNext(2000, token), mode, token);
     }
     function replaySentence(){
         stopAllSpeech();
-        if(sentenceAutoNextMode)beginCurrentSentenceAutoRead();
+        if(sentenceAutoNextMode) beginCurrentSentenceAutoRead();
         else speakCurrentSentence();
     }
     function toggleSentenceAutoSpeak(){
