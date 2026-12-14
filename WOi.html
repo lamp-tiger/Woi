@@ -8507,15 +8507,21 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
 
     function playOnlineJapaneseTTS(text, myGeneration, { onEnd, onError } = {}) {
-        const chunks = splitJapaneseTTSChunks(text);
+        const chunks = splitJapaneseTTSChunks(text, 90);
         if (!ttsAudio || !chunks.length) { onError?.({error:'audio-unavailable'}); return; }
-        const providers = [
-            chunk => 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(chunk) + '&le=jap',
-            chunk => 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ja&q=' + encodeURIComponent(chunk)
-        ];
         const playChunk = (index, provider = 0) => {
             if (myGeneration !== speechGeneration) return;
             if (index === chunks.length) { onEnd?.(); return; }
+            const chunk = chunks[index];
+            const encoded = encodeURIComponent(chunk);
+            const providers = [
+                'https://fanyi.baidu.com/gettts?lan=jp&text=' + encoded + '&spd=3&source=web',
+                'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ja&q=' + encoded
+            ];
+            // Youdao rejects longer Japanese requests.
+            if (Array.from(chunk).length <= 14) {
+                providers.push('https://dict.youdao.com/dictvoice?audio=' + encoded + '&le=jap');
+            }
             stopOnlineAudio();
             const attempt = onlineAudioAttempt;
             const current = () => attempt === onlineAudioAttempt && myGeneration === speechGeneration;
@@ -8529,7 +8535,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             };
             try {
                 ttsAudio.muted = false;
-                ttsAudio.src = providers[provider](chunks[index]);
+                ttsAudio.src = providers[provider];
                 ttsAudio.playbackRate = sentenceSpeechRate;
                 ttsAudio.onplaying = () => { if (current()) clearOnlineAudioTimer(); };
                 ttsAudio.onended = () => {
@@ -8538,7 +8544,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
                     playChunk(index + 1);
                 };
                 ttsAudio.onerror = () => fail({error:'audio-load-failed'});
-                onlineAudioTimer = setTimeout(() => fail({error:'audio-start-timeout'}), 10000);
+                onlineAudioTimer = setTimeout(() => fail({error:'audio-start-timeout'}), 6000);
                 Promise.resolve(ttsAudio.play()).catch(fail);
             } catch (error) { fail(error); }
         };

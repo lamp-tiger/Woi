@@ -82,9 +82,9 @@ test('nonempty English-only list uses online Japanese immediately', () => {
     x.play('最初（さいしょ）の文（ぶん）。');
     assert.equal(x.spoken.length,0);
     const url=new URL(x.plays[0]);
-    assert.equal(url.hostname,'dict.youdao.com');
-    assert.equal(url.searchParams.get('audio'),'さいしょのぶん。');
-    assert.equal(url.searchParams.get('le'),'jap');
+    assert.equal(url.hostname,'fanyi.baidu.com');
+    assert.equal(url.searchParams.get('text'),'さいしょのぶん。');
+    assert.equal(url.searchParams.get('lan'),'jp');
     assert.equal(x.audio.playbackRate,0.9);
 });
 
@@ -118,7 +118,7 @@ test('empty list times out after 600ms and uses online audio',async()=>{
     await x.advance(599);
     assert.equal(x.plays.length,0);
     await x.advance(1);
-    assert.match(x.plays[0], /dict\.youdao/);
+    assert.match(x.plays[0], /fanyi\.baidu/);
     assert.equal(x.listeners.size,1);
 });
 
@@ -141,24 +141,41 @@ test('supports Japanese online playback without speechSynthesis',()=>{
     assert.equal(x.plays.length,1);
 });
 
-test('native voice failure tries Youdao then Google and only reports when both fail',async()=>{
+test('native voice failure tries Baidu, Google and Youdao for a short chunk',async()=>{
     const x=mock([ja]);
     let errors=0;
-    x.play('日本語。',{onError:()=>errors++});
+    x.play('日'.repeat(14),{onError:()=>errors++});
     x.spoken[0].onerror({error:'network'});
-    assert.match(x.plays[0],/dict\.youdao/);
+    assert.equal(new URL(x.plays[0]).hostname,'fanyi.baidu.com');
+    x.audio.onerror();
+    assert.equal(new URL(x.plays[1]).hostname,'translate.google.com');
     x.responses.push(()=>Promise.reject(new Error('unavailable')));
     x.audio.onerror();
-    assert.match(x.plays[1],/translate\.google/);
+    const youdao=new URL(x.plays[2]);
+    assert.equal(youdao.hostname,'dict.youdao.com');
+    assert.equal(youdao.searchParams.get('le'),'jap');
+    assert.equal(youdao.searchParams.get('audio'),'日'.repeat(14));
     assert.equal(errors,0);
     await new Promise(setImmediate);
     assert.equal(errors,1);
 });
 
-test('an audio source that never starts times out and retries',async()=>{
+test('Youdao is skipped for a 15-character chunk',()=>{
+    const x=mock([en]);
+    let errors=0;
+    x.play('日'.repeat(15),{onError:()=>errors++});
+    x.audio.onerror();
+    x.audio.onerror();
+    assert.deepEqual(x.plays.map(url=>new URL(url).hostname),['fanyi.baidu.com','translate.google.com']);
+    assert.equal(errors,1);
+});
+
+test('an audio source that never starts retries after exactly six seconds',async()=>{
     const x=mock([en]);
     x.play('日本語。');
-    await x.advance(10000);
+    await x.advance(5999);
+    assert.equal(x.plays.length,1);
+    await x.advance(1);
     assert.match(x.plays[1],/translate\.google/);
     x.audio.onplaying();
     assert.equal(x.timers.size,0);
@@ -187,7 +204,7 @@ test('late muted warmup cannot stop the real sentence after the first tap',async
     warmupDone();
     await Promise.resolve();
     assert.equal(x.audio.paused,false);
-    assert.match(x.audio.src,/dict\.youdao/);
+    assert.match(x.audio.src,/fanyi\.baidu/);
 });
 
 test('splits at punctuation, hard-splits long runs and preserves characters',()=>{
@@ -202,11 +219,12 @@ test('two learning sentences play in sequence after all segments of the first en
     const x=mock([en]);
     x.ctx.speakTextSequence(['日'.repeat(125)+'。','次の文。']);
     assert.equal(x.plays.length,1);
+    assert.equal(new URL(x.plays[0]).searchParams.get('text'),'日'.repeat(90));
     x.audio.onended();
     assert.equal(x.plays.length,2);
-    assert.equal(new URL(x.plays[1]).searchParams.get('audio'),'日'.repeat(5)+'。');
+    assert.equal(new URL(x.plays[1]).searchParams.get('text'),'日'.repeat(35)+'。');
     x.audio.onended();
-    assert.equal(new URL(x.plays[2]).searchParams.get('audio'),'次の文。');
+    assert.equal(new URL(x.plays[2]).searchParams.get('text'),'次の文。');
     x.audio.onended();
     assert.equal(x.plays.length,3);
 });
