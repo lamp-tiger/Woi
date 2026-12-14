@@ -17,7 +17,7 @@ function page(options={}) {
         section('escapeHtml','function getVerbPropertyClass('),
         section('sentenceVerbs','function extractWoiVerbJSON('),
         section('normalizeImportedVerb','function woiUUID('),
-        section('cleanTextForSpeech','function speakText('),
+        section('cleanTextForSpeech','let speechGeneration'),
         section('getDiffHtml','function prefetchUpcomingLearningVerbs('),
         section('buildSentencePool','function shuffleSentenceRound('),
         section('renderQuiz',"window.addEventListener('keydown'")

@@ -41,8 +41,8 @@ async function page(){
         console:{error:noop,log:noop,warn:noop}, crypto:require('node:crypto'),
         confirm:()=>true, alert:s=>log.alerts.push(s), localStorage:{getItem:()=>null,setItem:noop},
         supabase:{createClient:()=>db}, WoiJapaneseGrammar:require('../japanese-grammar.js'),
-        addEventListener:(event,fn)=>{log[event]=fn}, innerWidth:390, navigator:{},
-        document:{getElementById:element, querySelector:element}, setTimeout:noop, clearTimeout:noop
+        addEventListener:(event,fn,options)=>{if(!options?.capture)log[event]=fn}, innerWidth:390, navigator:{},
+        document:{getElementById:element, querySelector:element, addEventListener:noop}, setTimeout:noop, clearTimeout:noop
     });
     ctx.window=ctx;
     const run=s=>vm.runInContext(s,ctx);

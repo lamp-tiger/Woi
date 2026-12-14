@@ -8294,7 +8294,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
         showPanel('sentences',true);
     }
 
-    // Never allow Japanese speech to fall through to a non-Japanese default.
+    // Only select explicit Japanese voices for Japanese speech.
     function isJapanVoice(voice){
         const lang=String(voice?.lang||'').trim().replace(/_/g,'-').toLowerCase();
         return lang==='ja-jp'||lang==='ja';
@@ -8324,7 +8324,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     }
     function primeSpeechVoices(){
         if(!('speechSynthesis' in window))return;
-        try{waitForVoices(1000);}catch(e){console.warn('Speech voices unavailable',e);}
+        try{speechSynthesis.getVoices();}catch(e){console.warn('Speech voices unavailable',e);}
     }
 
     let lastEnglishVoiceName = '';
@@ -8401,8 +8401,15 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             utterance.lang='ja-JP';
             let voice=null;
             try{voice=getPreferredJapaneseVoice();}catch(e){console.warn('Japanese voice unavailable',e);}
-            if(!isJapanVoice(voice)){japaneseSpeechUnavailable();return false;}
-            utterance.voice=voice;
+            if (isJapanVoice(voice)) {
+                utterance.voice = voice;
+                utterance.lang = voice.lang || 'ja-JP';
+            } else if (speechSynthesis.getVoices().length > 0) {
+                // The list has voices but none is Japanese. Do not select another language.
+                japaneseSpeechUnavailable();
+                return false;
+            }
+            // The list can stay empty until the first real speak() call on mobile.
             setJapaneseSpeechNotice();
             return true;
         }
@@ -8452,7 +8459,7 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     let speechSpeakDelayTimer = null;
     let lastSpeechCancelAt = 0;
     let speechUnlocked = false;
-    let voicesReadyPromise = null;
+    const voicesReadyByLanguage = new Map();
 
     function clearSpeechDelayTimer() {
         if (speechSpeakDelayTimer !== null) {
@@ -8472,17 +8479,21 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     // 首次点击/触摸时同步解锁手机 Edge 的语音通道
     function unlockSpeechEngine() {
         if (speechUnlocked || !('speechSynthesis' in window)) return;
-        speechUnlocked = true;
         try {
             speechSynthesis.getVoices();
             if (speechSynthesis.paused) speechSynthesis.resume();
-            const silent = new SpeechSynthesisUtterance('');
-            silent.volume = 0;
-            speechSynthesis.speak(silent);
+            if (!speechSynthesis.speaking && !speechSynthesis.pending) {
+                // An empty string can be discarded before the TTS engine starts.
+                const silent = new SpeechSynthesisUtterance(' ');
+                silent.lang = 'ja-JP';
+                silent.volume = 0;
+                speechSynthesis.speak(silent);
+            }
+            speechUnlocked = true;
         } catch (e) {}
     }
-    ['pointerdown', 'touchstart', 'click'].forEach(evt => {
-        window.addEventListener(evt, unlockSpeechEngine, { once: true, passive: true });
+    ['pointerup', 'touchend', 'click', 'keydown'].forEach(evt => {
+        window.addEventListener(evt, unlockSpeechEngine, { capture: true, passive: true });
     });
 
     // 从后台切回 Edge 时解除假死状态
@@ -8496,28 +8507,38 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
     });
 
     // 等待异步语音包加载完成，避免冷启动或休眠后 getVoices() 为空
-    function waitForVoices(timeoutMs = 800) {
-        if (!('speechSynthesis' in window)) return Promise.resolve([]);
-        const current = speechSynthesis.getVoices();
-        if (current.length > 0) return Promise.resolve(current);
-        if (voicesReadyPromise) return voicesReadyPromise;
+    function voiceListReady(list, lang) {
+        return lang === 'ja' ? list.some(isJapanVoice) : list.length > 0;
+    }
 
-        voicesReadyPromise = new Promise(resolve => {
+    function waitForVoices(lang = currentLang) {
+        if (!('speechSynthesis' in window)) return Promise.resolve([]);
+        const synth = speechSynthesis;
+        const current = synth.getVoices();
+        if (voiceListReady(current, lang)) return Promise.resolve(current);
+        if (voicesReadyByLanguage.has(lang)) return voicesReadyByLanguage.get(lang);
+
+        const ready = new Promise(resolve => {
             let done = false;
-            const finish = () => {
+            const finish = list => {
                 if (done) return;
                 done = true;
-                speechSynthesis.removeEventListener?.('voiceschanged', onVoicesChanged);
-                voicesReadyPromise = null;
-                resolve(speechSynthesis.getVoices());
+                clearInterval(pollTimer);
+                clearTimeout(timeoutTimer);
+                synth.removeEventListener?.('voiceschanged', check);
+                voicesReadyByLanguage.delete(lang);
+                resolve(list);
             };
-            const onVoicesChanged = () => {
-                if (speechSynthesis.getVoices().length > 0) finish();
+            const check = () => {
+                const list = synth.getVoices();
+                if (voiceListReady(list, lang)) finish(list);
             };
-            speechSynthesis.addEventListener?.('voiceschanged', onVoicesChanged);
-            setTimeout(finish, timeoutMs);
+            const pollTimer = setInterval(check, 150);
+            const timeoutTimer = setTimeout(() => finish(synth.getVoices()), 3500);
+            synth.addEventListener?.('voiceschanged', check);
         });
-        return voicesReadyPromise;
+        voicesReadyByLanguage.set(lang, ready);
+        return ready;
     }
 
     // 统一安全发声：防 GC + cancel 缓冲 + resume 唤醒 + Online 音色失败自动降级本地音色
@@ -8597,8 +8618,8 @@ function attachVerbsToImportedWords(parsedWords, verbs) {
             }
         };
 
-        if (speechSynthesis.getVoices().length === 0) {
-            waitForVoices().then(scheduleRun);
+        if (!voiceListReady(speechSynthesis.getVoices(), currentLang)) {
+            waitForVoices(currentLang).then(scheduleRun);
         } else {
             scheduleRun();
         }
