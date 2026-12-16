@@ -209,6 +209,8 @@
     transform: translateY(0);
 }
         .sentence-text { cursor:pointer; }
+        .grammar-copy-btn { display:inline-block; vertical-align:middle; margin-left:6px; padding:4px 8px; min-height:28px; font-size:12px; line-height:1.2; white-space:nowrap; color:var(--woi-dynamic); background:var(--static-soft); border:1px solid var(--line); border-radius:5px; cursor:pointer; touch-action:manipulation; }
+        .grammar-copy-btn:disabled { opacity:0.75; }
         .sentence-actions { display:flex; justify-content:center; gap:10px; margin-top:22px; flex-wrap:wrap; }
         @media (max-width: 768px) {
     .sentence-text {
@@ -6782,7 +6784,7 @@ async function saveManualStudySession() {
         if((session.phase.startsWith('ORIG_')&&!sides.includes('orig'))||(session.phase.startsWith('GEN_')&&!sides.includes('gen'))){
             session.phase='PREVIEW';session.lastInput='';
         }
-        const previewBox=side=>`<div class="preview-box"><b>${t(side==='orig'?'context':'usage')}</b> ${renderClickableJapaneseSentence(word[side+'JP'],sentenceVerbs(word,side))} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('${side}')">🔊</button></div>`;
+        const previewBox=side=>`<div class="preview-box"><b>${t(side==='orig'?'context':'usage')}</b> ${renderClickableJapaneseSentence(word[side+'JP'],sentenceVerbs(word,side))} <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('${side}')">🔊</button>${grammarCopyButton(side)}</div>`;
 
         switch(session.phase) {
             case 'PREVIEW':
@@ -6801,7 +6803,7 @@ async function saveManualStudySession() {
             case 'GEN_VERIFY':
                 html += `<span class="phase-tag">${t('phaseVerify')}</span>
                          ${!isMobile ? `<div class="diff-container">${getDiffHtml(session.lastInput, word.genJP)}</div>` : ''}
-                         <div class="answer-reveal"><b>${escapeHtml(word.genJP)}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('gen')">🔊</button><br>${escapeHtml(word.genCN)}</div>`;
+                         <div class="answer-reveal"><b>${escapeHtml(word.genJP)}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('gen')">🔊</button>${grammarCopyButton('gen')}<br>${escapeHtml(word.genCN)}</div>`;
                 break;
             case 'ORIG_PROMPT':
                 html += `<span class="phase-tag">${t('phaseRecallContext')}</span><div class="quiz-prompt">${escapeHtml(word.origCN)}</div>`;
@@ -6812,7 +6814,7 @@ async function saveManualStudySession() {
             case 'ORIG_VERIFY':
                 html += `<span class="phase-tag">${t('phaseVerify')}</span>
                          ${!isMobile ? `<div class="diff-container">${getDiffHtml(session.lastInput, word.origJP)}</div>` : ''}
-                         <div class="answer-reveal"><b>${escapeHtml(word.origJP)}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('orig')">🔊</button><br>${escapeHtml(word.origCN)}</div>`;
+                         <div class="answer-reveal"><b>${escapeHtml(word.origJP)}</b> <button class="btn-action" style="padding:3px 8px; margin-left:6px;" onclick="speakLearningSentence('orig')">🔊</button>${grammarCopyButton('orig')}<br>${escapeHtml(word.origCN)}</div>`;
                 break;
         }
 
@@ -8962,6 +8964,7 @@ const item = sentenceSession.items[sentenceSession.index];
                     item.text,
                     item.verbData || []
                 )}
+                ${grammarCopyButton()}
             </div>
             ${item.word ? `<div class="sentence-word">${escapeHtml(item.word)}</div>` : ''}
             ${transHtml}
@@ -9022,6 +9025,37 @@ const item = sentenceSession.items[sentenceSession.index];
     }
 
     function previousSentence(){if(sentenceSession.index>0){cancelSentenceAutoNext();sentenceSession.index--;sentenceSession.revealed=false;renderSentence(true);}}
+    function grammarCopyButton(side = '') {
+        const label=getLanguageText({en:'Grammar',ja:'文法',pt:'Gramática',ko:'문법',es:'Gramática'});
+        const title=getLanguageText({en:'Copy sentence with grammar question',ja:'文法の質問をコピー',pt:'Copiar pergunta de gramática',ko:'문법 질문 복사',es:'Copiar pregunta de gramática'});
+        return `<button type="button" class="grammar-copy-btn" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" onclick="event.stopPropagation(); copySentenceGrammar(this, '${side==='orig'||side==='gen'?side:''}')">📋 ${escapeHtml(label)}</button>`;
+    }
+
+    function buildSentenceGrammarQuestion(text) {
+        const sentence=String(text||'').trim();
+        return sentence ? sentence+'\n\n请解释这句话的语法。' : '';
+    }
+
+    async function copySentenceGrammar(btn, side = '') {
+        const word=side ? session.queue[session.currentIndex] : null;
+        const text=side==='orig'||side==='gen'
+            ? word?.[side+'JP']
+            : sentenceSession.items[sentenceSession.index]?.text;
+        const question=buildSentenceGrammarQuestion(text);
+        if(!question || btn.disabled)return;
+        const old=btn.textContent;
+        btn.disabled=true;
+        let ok=false;
+        try{ok=await safeCopy(question);}catch(e){}
+        if(ok){
+            btn.textContent='✓';
+            setTimeout(()=>{btn.textContent=old;btn.disabled=false;},900);
+        }else{
+            btn.disabled=false;
+            alert('Copy failed');
+        }
+    }
+
     async function copyCurrentSentence(btn){const item=sentenceSession.items[sentenceSession.index];if(item){const ok=await safeCopy(item.text);if(ok){const old=btn.textContent;btn.textContent='✓';setTimeout(()=>btn.textContent=old,900);}else alert('Copy failed');}}
     function nextSentence(manual = true) {
         if (manual) cancelSentenceAutoNext();
