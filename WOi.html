@@ -117,7 +117,7 @@
         overflow-x: auto;
     }
 }
-        .btn-main-action { touch-action: manipulation; -webkit-user-select:none; user-select:none; height: 60px; font-size: 20px; border-radius: 10px; border: none; cursor: pointer; font-weight: bold; background: var(--accent); color: white; }
+        .btn-main-action { touch-action: none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; height: 60px; font-size: 20px; border-radius: 10px; border: none; cursor: pointer; font-weight: bold; background: var(--accent); color: white; }
         .btn-sub-group { display: flex; gap: 10px; }
         .btn-sub-action { flex: 1; height: 45px; border-radius: 8px; border: none; color: white; font-weight: bold; }
         .mobile-next-hint { display:none; color:var(--muted); text-align:center; font-size:12px; margin-top:-2px; }
@@ -2819,7 +2819,7 @@ SUPABASE 数据库表结构说明
 </button>
             <div class="mobile-next-hint"><span class="mobile-next-hint-text">点击：下一步 · 长按：删除</span></div>
             <div class="btn-sub-group">
-                <button class="btn-sub-action" style="background:var(--woi-static)" onclick="handleRetry()"><span class="btn-text-retry">重来 (Ctrl+Z)</span></button>
+                <button type="button" class="btn-sub-action" style="background:var(--woi-static)" onpointerdown="startMobileRetryPress(event)" onclick="clickMobileRetry(event)"><span class="btn-text-retry">重来 (Ctrl+Z)</span></button>
                 <button type="button" class="btn-sub-action" style="background:var(--woi-static)" onpointerdown="startMobileEditPress(event)" onpointercancel="cancelMobileEditPress()" onclick="clickMobileEdit(event)"><span class="btn-text-edit">修改 (Tab)</span></button>
             </div>
         </div>
@@ -4244,14 +4244,16 @@ Example Trans: 我想和你谈谈这个问题。`
     }
 
     // --- 核心逻辑封装 (供键盘和按钮共用) ---
-    // Perform an action only after the browser resolves the click target.
-    // Reflowing the card on pointerup can otherwise cause retargeted mobile taps.
+    // Short taps still use click to avoid reflow retargeting. A long press is
+    // consumed on release because mobile browsers may suppress its click.
     let mobileNextGesture=null;
     let mobileEditGesture=null;
+    let mobileNextSuppressClickUntil=0;
     function startMobileNextPress(e){
         if(e.isPrimary===false||e.button!==0)return;
         mobileEditGesture=null;
-        mobileNextGesture={id:e.pointerId,x:e.clientX,y:e.clientY,started:Date.now(),moved:false,ready:false,long:false};
+        mobileNextSuppressClickUntil=0;
+        mobileNextGesture={id:e.pointerId,x:e.clientX,y:e.clientY,started:Date.now(),moved:false,ready:false,long:false,handled:false};
         try{e.currentTarget.setPointerCapture(e.pointerId);}catch(_){}
     }
     function moveMobileNextPress(e){
@@ -4261,38 +4263,64 @@ Example Trans: 我想和你谈谈这个问题。`
     }
     function endMobileNextPress(e){
         const g=mobileNextGesture;
-        if(!g||g.id!==e.pointerId)return;
+        if(!g||g.id!==e.pointerId||g.handled)return;
         moveMobileNextPress(e);
         g.ready=!g.moved;
         g.long=Date.now()-g.started>=700;
         g.ended=Date.now();
+        if(g.moved){
+            mobileNextSuppressClickUntil=Date.now()+1000;
+            return;
+        }
+        if(!g.long)return;
+        // Do not rely on a synthetic click after a long touch.
+        g.handled=true;
+        mobileNextSuppressClickUntil=Date.now()+1000;
+        e.preventDefault?.();
+        if(learningAdvanceBusy||languageBusy||libraryWriting)return;
+        try{navigator.vibrate?.(40);}catch(_){}
+        return handleMobileDelete();
     }
-    function cancelMobileNextPress(){mobileNextGesture=null;}
+    function cancelMobileNextPress(e){
+        if(e&&mobileNextGesture&&e.pointerId!==mobileNextGesture.id)return;
+        if(mobileNextGesture)mobileNextSuppressClickUntil=Date.now()+1000;
+        mobileNextGesture=null;
+    }
     function clickMobileNext(e){
         e.preventDefault();e.stopPropagation();
         const g=mobileNextGesture;
         mobileNextGesture=null;mobileEditGesture=null;
+        // Ignore any compatibility click, including a pointerless click,
+        // from the already-consumed long press or a canceled gesture.
+        if(g?.handled||g?.moved||Date.now()<mobileNextSuppressClickUntil)return;
         if((e.detail!==0||e.pointerType)&&(!g?.ready||Date.now()-g.ended>1000))return;
-        if(g?.moved||learningAdvanceBusy)return;
-        if(g?.long){
-            if(navigator.vibrate)navigator.vibrate(40);
-            return handleMobileDelete();
-        }
+        if(learningAdvanceBusy||languageBusy||libraryWriting)return;
         return handleNext();
     }
     function startMobileEditPress(e){
         if(e.isPrimary===false||e.button!==0)return;
         mobileNextGesture=null;
+        mobileNextSuppressClickUntil=0;
         mobileEditGesture={target:e.currentTarget,time:Date.now(),x:e.clientX,y:e.clientY};
     }
     function cancelMobileEditPress(){mobileEditGesture=null;}
+    function startMobileRetryPress(e){
+        if(e.isPrimary===false||e.button!==0)return;
+        mobileNextGesture=null;
+        mobileNextSuppressClickUntil=0;
+    }
+    function clickMobileRetry(e){
+        e.preventDefault();e.stopPropagation();
+        if(Date.now()<mobileNextSuppressClickUntil)return;
+        return handleRetry();
+    }
     function clickMobileEdit(e){
         e.preventDefault();e.stopPropagation();
         const g=mobileEditGesture;
         mobileEditGesture=null;
         if((e.detail!==0||e.pointerType)&&(!g||g.target!==e.currentTarget||Date.now()-g.time>1800||Math.hypot(e.clientX-g.x,e.clientY-g.y)>18))return;
         // A click with no Edit press while a Next gesture is pending is not intentional.
-        if(!g&&mobileNextGesture)return;
+        if(!g&&(mobileNextGesture||Date.now()<mobileNextSuppressClickUntil))return;
         if(learningAdvanceBusy)return;
         return handleEdit();
     }
